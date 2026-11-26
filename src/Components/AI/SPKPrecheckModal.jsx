@@ -41,9 +41,12 @@ const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => 
 
   const issues = result?.issues || [];
   const isQty = (g) => g?.kind === 'qty';
-  // Qty: "Akan diperbaiki" TIDAK membuka cetak — kalau dicetak, pengrajin tetap baca angka yang salah.
+  const isGambar = (g) => g?.kind === 'gambar';
+  // Qty & gambar kerja: "Akan diperbaiki" TIDAK membuka cetak — kalau dicetak, pengrajin tetap
+  // membuat sesuai angka yang salah (kasus Console Tn Gunawan: gambar tinggi 65, harusnya 83).
+  const blokir = (g) => isQty(g) || isGambar(g);
   const allAnswered = issues.length > 0 && issues.every((g, i) => ans[i]?.status === 'saved'
-    && (!isQty(g) || (ans[i]?.verdict || 'correct') === 'correct'));
+    && (!blokir(g) || (ans[i]?.verdict || 'correct') === 'correct'));
 
   const submitAnswer = async (i, issue) => {
     const a = ans[i] || {};
@@ -76,18 +79,28 @@ const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => 
         <Modal.Title style={{ fontSize: 18 }}>🔍 Cek Konsistensi SPK — {category}</Modal.Title>
       </Modal.Header>
       <Modal.Body style={{ color: textColor }}>
-        {loading && <div style={{ padding: 8 }}>⏳ AI sedang memeriksa deskripsi {category} vs deskripsi produk, category lain, chat & komentar…</div>}
+        {loading && <div style={{ padding: 8 }}>⏳ AI sedang memeriksa deskripsi {category} vs deskripsi produk, category lain, chat & komentar, lalu membaca angka di gambar kerja… (bisa ±30 detik)</div>}
         {error && <div style={{ color: '#dc3545' }}>❌ {error}</div>}
         {result?.ai_error && !loading && (
           <div style={{ fontSize: 13, color: subColor, marginBottom: 8 }}>
             ⚠️ Cek AI (kontradiksi isi) gagal jalan: {result.ai_error}. Cek jumlah tetap dilakukan.
           </div>
         )}
+        {result?.gambar?.error && !loading && (
+          <div style={{ fontSize: 13, color: '#d39e00', marginBottom: 8 }}>
+            ⚠️ Cek gambar kerja gagal jalan: {result.gambar.error}. Periksa angka di gambar secara manual sebelum cetak.
+          </div>
+        )}
+        {result && !loading && !result.gambar?.error && result.gambar && !result.gambar.dicek && (
+          <div style={{ fontSize: 13, color: subColor, marginBottom: 8 }}>
+            📐 Belum ada gambar kerja di {category} / category Gambar Kerja — angka hanya dicek dari teks.
+          </div>
+        )}
 
         {result && !loading && (
           result.clear ? (
             <div style={{ padding: 12, borderRadius: 6, background: 'rgba(25,135,84,0.15)', border: '1px solid #198754' }}>
-              ✅ Deskripsi {category} konsisten — jumlah cocok dengan order{result.order_qty ? ` (${result.order_qty} pcs)` : ''}{result.ai_error ? '' : ' & tidak ada kontradiksi dengan deskripsi produk/category lain'}. Aman untuk dicetak.
+              ✅ Deskripsi {category} konsisten — jumlah cocok dengan order{result.order_qty ? ` (${result.order_qty} pcs)` : ''}{result.ai_error ? '' : ' & tidak ada kontradiksi dengan deskripsi produk/category lain'}{result.gambar?.dicek ? ` & angka di ${result.gambar.jumlah} gambar kerja cocok dengan deskripsi` : ''}. Aman untuk dicetak.
             </div>
           ) : (
             <div>
@@ -114,13 +127,16 @@ const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => 
                       <div style={{ fontWeight: 700, color: warnOnly ? undefined : '#dc3545' }}>
                         🔢 JUMLAH {warnOnly ? 'perlu dicek' : 'SALAH'} — order customer {g.order_qty} pcs
                       </div>
+                    ) : isGambar(g) ? (
+                      <div style={{ fontWeight: 700, color: '#dc3545' }}>📐 GAMBAR KERJA tidak cocok dengan deskripsi</div>
                     ) : (g.topic && <div style={{ fontWeight: 700 }}>{g.topic}</div>)}
-                    <div style={{ fontSize: 14, marginTop: 2 }}>{isQty(g) ? '' : '🤖 '}{g.problem}</div>
+                    <div style={{ fontSize: 14, marginTop: 2 }}>{isQty(g) ? '' : '🤖 '}{isGambar(g) ? String(g.problem).replace(/^Gambar kerja:\s*/, '') : g.problem}</div>
 
-                    {a.status === 'saved' && isQty(g) && verdict === 'will_fix' ? (
+                    {a.status === 'saved' && blokir(g) && verdict === 'will_fix' ? (
                       <div style={{ marginTop: 8, fontSize: 13, color: '#dc3545', fontWeight: 600 }}>
-                        ✏️ Tercatat. Cetak tetap DIBLOKIR: tutup jendela ini, perbaiki teks keterangan {category}
-                        (mis. ganti "Qty" jadi {g.order_qty} pcs), simpan, lalu klik 🔄 Cek ulang.
+                        ✏️ Tercatat. Cetak tetap DIBLOKIR: tutup jendela ini, {isGambar(g)
+                          ? `ganti gambar kerja yang salah (atau koreksi deskripsi ${category})`
+                          : `perbaiki teks keterangan ${category} (mis. ganti "Qty" jadi ${g.order_qty} pcs)`}, simpan, lalu klik 🔄 Cek ulang.
                       </div>
                     ) : a.status === 'saved' ? (
                       <div style={{ marginTop: 8, fontSize: 13, color: '#198754' }}>
@@ -136,7 +152,11 @@ const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => 
                           value={a.note || ''}
                           onChange={(e) => patch(i, { note: e.target.value, status: undefined })}
                           rows={2}
-                          placeholder={isQty(g)
+                          placeholder={isGambar(g)
+                            ? (verdict === 'correct'
+                              ? 'Kenapa angkanya memang benar? Mis. "AI salah baca, 65 itu lengkungan, tinggi total 83".'
+                              : 'Catat rencana koreksi. Mis. "gambar lama, diganti gambar revisi tinggi 83".')
+                            : isQty(g)
                             ? (verdict === 'correct'
                               ? 'Kenapa jumlahnya memang beda? Mis. "2 lembar marmer untuk 1 meja" / "4 bantal untuk 1 kursi".'
                               : 'Catat rencana koreksi. Mis. "salah ketik, Qty diganti jadi 2 pcs".')
@@ -164,7 +184,7 @@ const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => 
       </Modal.Body>
       <Modal.Footer>
         {result && !loading && !result.clear && !allAnswered && (
-          <span style={{ fontSize: 12, color: subColor, marginRight: 'auto' }}>Jawab semua poin untuk membuka tombol cetak{issues.some(isQty) ? ' (jumlah salah hanya bisa lanjut kalau "Sudah benar")' : ''}.</span>
+          <span style={{ fontSize: 12, color: subColor, marginRight: 'auto' }}>Jawab semua poin untuk membuka tombol cetak{issues.some(blokir) ? ' (jumlah / gambar kerja salah hanya bisa lanjut kalau "Sudah benar")' : ''}.</span>
         )}
         {result && !loading && !result.clear && (
           <Button variant="outline-secondary" onClick={run}>🔄 Cek ulang</Button>

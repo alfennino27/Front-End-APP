@@ -516,7 +516,8 @@ useEffect(() => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ filteredData }),
+        // kirim id saja (dulu seluruh objek SPK ±287 KB di-upload dari HP)
+        body: JSON.stringify({ filteredData: filteredData.map((x) => ({ id: x.id })) }),
       });
 
       if (!response.ok) {
@@ -548,7 +549,8 @@ useEffect(() => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ filteredData }),
+        // kirim id saja (dulu seluruh objek SPK ±287 KB di-upload dari HP)
+        body: JSON.stringify({ filteredData: filteredData.map((x) => ({ id: x.id })) }),
       });
 
       if (!response.ok) {
@@ -567,14 +569,17 @@ useEffect(() => {
   // DEBOUNCE: filteredData berubah tiap ketikan search → dulu memicu 2 POST rekap
   // berat per-keystroke (kirim seluruh list). Sekarang ditunda 400ms sampai user
   // berhenti mengetik/memfilter → jauh lebih ringan di tablet & hemat beban server.
+  // Rekap hanya tampil saat filter pengrajin aktif di daftar (bukan di Detail SPK).
+  // Dulu tetap di-fetch saat buka Detail SPK → ±8 dtk + ±700 KB di HP (biang lemot).
+  const perluRekap = searchSupplier !== '' && !slug;
   useEffect(() => {
-    if (!(filteredData && filteredData.length > 0)) return;
+    if (!perluRekap || !(filteredData && filteredData.length > 0)) return;
     const t = setTimeout(() => {
       fetchDataPaymentRekap();
       fetchDataProductRekap();
     }, 400);
     return () => clearTimeout(t);
-  }, [filteredData]);
+  }, [filteredData, perluRekap]);
 
 
   useEffect(() => {
@@ -1040,7 +1045,7 @@ useEffect(() => {
   // mount → berat di tablet. Sekarang di-fetch sekali saat pertama dibutuhkan.
   const projectsLoadedRef = useRef(false);
   useEffect(() => {
-    if (!(slug || showProduct) || projectsLoadedRef.current) return;
+    if (!(showAddProductModal || showEditProductModal || showProduct) || projectsLoadedRef.current) return;
     projectsLoadedRef.current = true;
     (async () => {
       try {
@@ -1053,7 +1058,7 @@ useEffect(() => {
         console.error('Error:', err);
       }
     })();
-  }, [slug, showProduct]);
+  }, [showAddProductModal, showEditProductModal, showProduct]);
 
 
   useEffect(() => {

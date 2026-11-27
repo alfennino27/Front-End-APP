@@ -4175,10 +4175,29 @@ const DetailPekerjaan = () => {
         <Modal.Header closeButton>
           <Modal.Title>Confirm Delete</Modal.Title>
         </Modal.Header>
-        <Modal.Body>Are you sure you want to delete this supplier?</Modal.Body>
+        <Modal.Body>
+          {(() => {
+            const sup = (dataSupplierFromDB || []).find((s) => s.id === supplierId);
+            return (
+              <div>
+                <div style={{ marginBottom: 10 }}>Yakin hapus supplier ini?</div>
+                <div style={{ border: '1px solid rgba(220,53,69,0.5)', background: 'rgba(220,53,69,0.08)', borderRadius: 8, padding: '10px 12px' }}>
+                  <div style={{ fontSize: 12, opacity: 0.7 }}>Supplier</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, wordBreak: 'break-word' }}>{sup?.supplierName || '(tidak ditemukan)'}</div>
+                  <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Kategori</div>
+                  <div style={{ fontSize: 16, fontWeight: 600 }}>{sup?.category || '-'}</div>
+                </div>
+                <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8 }}>Supplier akan hilang dari daftar pilihan kategori ini.</div>
+              </div>
+            );
+          })()}
+        </Modal.Body>
         <Modal.Footer>
+          <Button variant="secondary" onClick={handleDeleteSupplierCancel}>
+            Batal
+          </Button>
           <Button variant="danger" onClick={handleDeleteSupplierConfirm}>
-            Delete
+            Hapus
           </Button>
         </Modal.Footer>
       </Modal>

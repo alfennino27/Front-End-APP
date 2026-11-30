@@ -644,7 +644,7 @@ const PanelChat = ({ cust, ui, ringkasan, setRingkasan }) => {
             <button type="button" style={{ ...sBtn(C.soft, C.text), width: '100%', marginTop: 4 }} onClick={() => setSemua(true)}>Lihat semua {tampil.length} poin</button>
           )}
           {ringkasan && !poin.length && <div style={{ fontSize: 13, color: C.muted, marginTop: 8 }}>Tidak ada poin penting dari chat.</div>}
-          {ringkasan && <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Foto & PDF dari chat (±7 hari terakhir sejak 30 Nov) ikut dilampirkan; isi PDF dibaca AI, isi foto & voice note belum. Cek kutipan ke chat asli sebelum bertindak. <span style={chip('#64748b')}>AI</span></div>}
+          {ringkasan && <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Foto & PDF dari chat (±7 hari terakhir sejak 30 Nov) ikut dilampirkan; isi & maksud foto/PDF dikenali AI; voice note belum. Cek kutipan ke chat asli sebelum bertindak. <span style={chip('#64748b')}>AI</span></div>}
         </>
       )}
 
@@ -652,6 +652,14 @@ const PanelChat = ({ cust, ui, ringkasan, setRingkasan }) => {
       {todoPoin && <SheetTodoPoin p={todoPoin} cust={cust} ui={ui} onClose={() => setTodoPoin(null)} />}
     </div>
   );
+};
+
+// Label jenis isi foto/PDF hasil AI (server: utils/waMediaAi.js LABEL_JENIS).
+const JENIS_MEDIA = {
+  contoh_kain: 'Contoh kain', contoh_warna_finishing: 'Warna finishing', contoh_material: 'Contoh material', gambar_kerja: 'Gambar kerja',
+  referensi_desain: 'Referensi desain', foto_lokasi_ruangan: 'Foto lokasi', progres_produksi: 'Progres produksi', foto_produk_jadi: 'Produk jadi',
+  komplain_cacat: 'Komplain/cacat', bukti_transfer: 'Bukti transfer', alamat_pengiriman: 'Alamat', penawaran_invoice: 'Penawaran/invoice',
+  dokumen_lain: 'Dokumen', lainnya: 'Lainnya',
 };
 
 // Foto & dokumen dari chat WA yang ditautkan AI ke poin (diunduh server: utils/waMedia.js).
@@ -678,6 +686,16 @@ const LampiranWA = ({ list, ui, besar }) => {
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.filename || 'Dokumen'}</span>
         </a>
       ))}
+      {list.some((l) => l.ai?.deskripsi) && (
+        <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {list.filter((l) => l.ai?.deskripsi).map((l) => (
+            <div key={l.path} style={{ fontSize: 12, color: C.muted, lineHeight: 1.4, wordBreak: 'break-word' }}>
+              <span style={{ fontWeight: 700 }}>{/^image\//.test(l.mime || '') || /\.jpg$/.test(l.path || '') ? '📷' : '📄'} {JENIS_MEDIA[l.ai.jenis] || l.ai.jenis}:</span>{' '}
+              {l.ai.deskripsi}{l.ai.detail ? <span style={{ fontStyle: 'italic' }}> · {l.ai.detail}</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -754,7 +772,7 @@ const SheetChat = ({ cust, cari, ui, onClose }) => {
               background: cocok ? '#fde68a' : kita ? (ui.dark ? '#14532d' : '#dcfce7') : C.soft, color: cocok ? '#111' : C.text,
             }}>
               {m.media?.path
-                ? <LampiranWA list={[{ path: m.media.path, mime: m.media.mime, filename: m.media.filename }]} ui={ui} besar />
+                ? <LampiranWA list={[{ path: m.media.path, mime: m.media.mime, filename: m.media.filename, ai: m.media.ai }]} ui={ui} besar />
                 : jenisMedia[m.type] && <span style={{ color: cocok ? '#444' : C.muted }}>{jenisMedia[m.type]} </span>}
               {m.media?.path && /^\[dokumen\]/.test(m.text || '') ? null : m.text}
               <div style={{ fontSize: 10, color: cocok ? '#444' : C.muted, textAlign: 'right', marginTop: 2 }}>{waktuWIB(m.timestamp)}</div>

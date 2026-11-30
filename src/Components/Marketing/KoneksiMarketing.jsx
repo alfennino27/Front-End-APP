@@ -13,7 +13,7 @@ export default function KoneksiMarketing({ dark, koneksi, onClose, onChanged }) 
   const [saText, setSaText] = useState('');
   const [tokenTh, setTokenTh] = useState('');
   const [tokenIg, setTokenIg] = useState('');
-  const [igId, setIgId] = useState(koneksi.instagram?.ig_user_id || '');
+  const [igId, setIgId] = useState(/^\d+$/.test(koneksi.instagram?.ig_user_id || '') ? koneksi.instagram.ig_user_id : '');
   const [files, setFiles] = useState([]);
   const [proses, setProses] = useState(null);
   const [pesan, setPesan] = useState({});
@@ -167,7 +167,7 @@ export default function KoneksiMarketing({ dark, koneksi, onClose, onChanged }) 
             <li>Tempel token di bawah (token System User tidak kedaluwarsa). ID akun IG terdeteksi otomatis.</li>
           </Langkah>
           <textarea value={tokenIg} onChange={(e) => setTokenIg(e.target.value)} rows={3} placeholder={kon.instagram?.punya_token ? 'Token tersimpan — tempel token baru hanya jika ingin mengganti' : 'Tempel access token Instagram / Page'} style={{ ...inp, marginBottom: 10, fontFamily: 'monospace', fontSize: 12 }} />
-          <input value={igId} onChange={(e) => setIgId(e.target.value)} placeholder="ID akun Instagram bisnis (opsional, otomatis)" style={{ ...inp, marginBottom: 10 }} />
+          <input value={igId} inputMode="numeric" onChange={(e) => setIgId(e.target.value.replace(/\D/g, ''))} placeholder="Biarkan kosong — terdeteksi otomatis (angka ID, BUKAN username)" style={{ ...inp, marginBottom: 10 }} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button disabled={sibuk || (!tokenIg.trim() && !kon.instagram?.punya_token)} onClick={() => simpan('instagram', { ...(tokenIg.trim() ? { token: tokenIg } : {}), ig_user_id: igId })} style={btn(true)}>{proses === 'simpan-instagram' ? 'Menyimpan…' : 'Simpan & tarik data'}</button>
             {kon.instagram?.punya_token && <button disabled={sibuk} onClick={() => sinkron('instagram')} style={btn(false)}>{proses === 'sync-instagram' ? 'Menyinkron…' : '🔄 Sinkron sekarang'}</button>}

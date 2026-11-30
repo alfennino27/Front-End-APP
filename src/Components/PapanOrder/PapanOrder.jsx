@@ -644,12 +644,40 @@ const PanelChat = ({ cust, ui, ringkasan, setRingkasan }) => {
             <button type="button" style={{ ...sBtn(C.soft, C.text), width: '100%', marginTop: 4 }} onClick={() => setSemua(true)}>Lihat semua {tampil.length} poin</button>
           )}
           {ringkasan && !poin.length && <div style={{ fontSize: 13, color: C.muted, marginTop: 8 }}>Tidak ada poin penting dari chat.</div>}
-          {ringkasan && <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Isi foto & voice note tidak terbaca AI. Cek kutipan ke chat asli sebelum bertindak. <span style={chip('#64748b')}>AI</span></div>}
+          {ringkasan && <div style={{ fontSize: 11, color: C.muted, marginTop: 8 }}>Foto & PDF dari chat (±7 hari terakhir sejak 30 Nov) ikut dilampirkan; isi PDF dibaca AI, isi foto & voice note belum. Cek kutipan ke chat asli sebelum bertindak. <span style={chip('#64748b')}>AI</span></div>}
         </>
       )}
 
       {chatSheet != null && <SheetChat cust={cust} cari={chatSheet} ui={ui} onClose={() => setChatSheet(null)} />}
       {todoPoin && <SheetTodoPoin p={todoPoin} cust={cust} ui={ui} onClose={() => setTodoPoin(null)} />}
+    </div>
+  );
+};
+
+// Foto & dokumen dari chat WA yang ditautkan AI ke poin (diunduh server: utils/waMedia.js).
+const LampiranWA = ({ list, ui, besar }) => {
+  const { C } = ui;
+  if (!list?.length) return null;
+  const foto = list.filter((l) => /^image\//.test(l.mime || '') || /\.jpg$/.test(l.path || ''));
+  const dok = list.filter((l) => !foto.includes(l));
+  const uk = besar ? 160 : 76;
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+      {foto.length > 0 && (
+        <Image.PreviewGroup>
+          {foto.map((l) => (
+            <Image key={l.path} src={getImageUrl(l.path)} width={uk} height={uk}
+              style={{ objectFit: 'cover', borderRadius: 8, border: `1px solid ${C.border}` }} />
+          ))}
+        </Image.PreviewGroup>
+      )}
+      {dok.map((l) => (
+        <a key={l.path} href={getImageUrl(l.path)} target="_blank" rel="noreferrer"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 36, padding: '6px 10px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontSize: 12, fontWeight: 600, textDecoration: 'none', maxWidth: 260 }}>
+          <span>📄</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.filename || 'Dokumen'}</span>
+        </a>
+      ))}
     </div>
   );
 };
@@ -678,6 +706,7 @@ const KartuPoin = ({ p, ui, onTodo, onChat, onClear, ringkas }) => {
           “{p.kutipan}” {!p.kutipan_terverifikasi && <span style={{ fontStyle: 'normal', color: '#d97706' }}>(kutipan tidak persis — cek chat)</span>}
         </div>
       )}
+      <LampiranWA list={p.lampiran} ui={ui} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         {onClear && (p.clear ? (
           <button type="button" onClick={() => onClear(false)} title="Batalkan clear"
@@ -724,8 +753,10 @@ const SheetChat = ({ cust, cari, ui, onClose }) => {
               maxWidth: '82%', borderRadius: 10, padding: '6px 9px', fontSize: 14, whiteSpace: 'pre-line', wordBreak: 'break-word',
               background: cocok ? '#fde68a' : kita ? (ui.dark ? '#14532d' : '#dcfce7') : C.soft, color: cocok ? '#111' : C.text,
             }}>
-              {jenisMedia[m.type] && <span style={{ color: cocok ? '#444' : C.muted }}>{jenisMedia[m.type]} </span>}
-              {m.text}
+              {m.media?.path
+                ? <LampiranWA list={[{ path: m.media.path, mime: m.media.mime, filename: m.media.filename }]} ui={ui} besar />
+                : jenisMedia[m.type] && <span style={{ color: cocok ? '#444' : C.muted }}>{jenisMedia[m.type]} </span>}
+              {m.media?.path && /^\[dokumen\]/.test(m.text || '') ? null : m.text}
               <div style={{ fontSize: 10, color: cocok ? '#444' : C.muted, textAlign: 'right', marginTop: 2 }}>{waktuWIB(m.timestamp)}</div>
             </div>
           </div>

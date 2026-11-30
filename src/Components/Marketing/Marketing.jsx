@@ -5,6 +5,7 @@ import Chart from 'chart.js/auto';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 import KoneksiMarketing from './KoneksiMarketing';
+import DraftThreads from './DraftThreads';
 
 const NAMA_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const NAMA_BLN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -25,7 +26,7 @@ const CH = {
   instagram: { nama: 'Instagram', ikon: '📸', warna: '#C13584' },
   tiktok: { nama: 'TikTok', ikon: '🎵', warna: '#00b2a9' },
 };
-const TABS = [['ringkasan', 'Ringkasan'], ['organikads', 'Organik vs Ads'], ['seo', '🔎 Website & SEO'], ['threads', '🧵 Threads'], ['linkedin', '💼 LinkedIn'], ['instagram', '📸 Instagram'], ['tiktok', '🎵 TikTok']];
+const TABS = [['ringkasan', 'Ringkasan'], ['organikads', 'Organik vs Ads'], ['seo', '🔎 Website & SEO'], ['threads', '🧵 Threads'], ['draft', '📝 Draft Threads'], ['linkedin', '💼 LinkedIn'], ['instagram', '📸 Instagram'], ['tiktok', '🎵 TikTok']];
 
 function bulanMundur(akhir, n) {
   const [y, m] = akhir.split('-').map(Number);
@@ -102,6 +103,7 @@ export default function Marketing() {
   const [showKoneksi, setShowKoneksi] = useState(false);
   const [seoDim, setSeoDim] = useState('query');
   const [sort, setSort] = useState({});
+  const [jmlDraft, setJmlDraft] = useState(0);
 
   const T = {
     card: dark ? '#1e1e2e' : '#fff', border: dark ? '1px solid #333' : '1px solid #e8e8e8', text: dark ? 'white' : '#1a1a1a',
@@ -120,6 +122,12 @@ export default function Marketing() {
     setLoading(false);
   }, [baseUrl, bulan]);
   useEffect(() => { muat(); }, [muat]);
+  // Jumlah draft Threads yang menunggu (badge tab), tanpa harus membuka tabnya dulu
+  useEffect(() => {
+    fetch(`${baseUrl}/marketing/threads-draft`).then((r) => (r.ok ? r.json() : [])).then((l) => {
+      if (Array.isArray(l)) setJmlDraft(l.filter((d) => ['baru', 'edit', 'gagal'].includes(d.status)).length);
+    }).catch(() => {});
+  }, [baseUrl]);
   useEffect(() => { try { localStorage.setItem('marketing.tab', tab); } catch { /* abaikan */ } }, [tab]);
 
   const pilihanBulan = useMemo(() => bulanMundur(bulanIni(), 16), []);
@@ -596,6 +604,7 @@ export default function Marketing() {
       case 'linkedin': return vSosmed('linkedin');
       case 'instagram': return vInstagram();
       case 'tiktok': return vTiktok();
+      case 'draft': return <DraftThreads dark={dark} T={T} onJumlah={setJmlDraft} />;
       default: return vRingkasan();
     }
   };
@@ -617,7 +626,7 @@ export default function Marketing() {
       <div style={{ display: 'flex', borderBottom: `2px solid ${dark ? '#333' : '#e8e8e8'}`, overflowX: 'auto', marginBottom: 16, WebkitOverflowScrolling: 'touch' }}>
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className="no-active" style={{ padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', fontWeight: tab === k ? 700 : 400, color: tab === k ? T.navy : T.muted, borderBottom: tab === k ? `2px solid ${T.navy}` : '2px solid transparent', marginBottom: -2, whiteSpace: 'nowrap', fontSize: 14 }}>
-            {l}{k === 'tiktok' && <span style={{ fontSize: 10, background: dark ? '#333' : '#eee', color: '#888', borderRadius: 4, padding: '1px 5px', marginLeft: 5 }}>belum aktif</span>}
+            {l}{k === 'draft' && jmlDraft > 0 && <span style={{ marginLeft: 5, background: '#2e7d32', color: '#fff', borderRadius: 9, padding: '0 6px', fontSize: 11, fontWeight: 700 }}>{jmlDraft}</span>}{k === 'tiktok' && <span style={{ fontSize: 10, background: dark ? '#333' : '#eee', color: '#888', borderRadius: 4, padding: '1px 5px', marginLeft: 5 }}>belum aktif</span>}
           </button>
         ))}
       </div>

@@ -65,6 +65,7 @@ const GROUPS = [
   {
     key: 'tim', label: 'Tim & Marketing', icon: '👥', items: [
       { key: 'CRM', label: 'CRM' },
+      { key: 'Marketing', label: 'Marketing', desc: 'Dashboard kinerja channel organik (SEO, Threads, LinkedIn, Instagram) bulan ke bulan' },
       { key: 'Absensi', label: 'Absensi' },
       { key: 'Appraisal', label: 'Appraisal' },
       { key: 'Website Admin', label: 'Website Admin', desc: 'Panel admin website', izin: true },

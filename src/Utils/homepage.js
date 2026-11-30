@@ -14,6 +14,7 @@ export const HOMEPAGE_OPTIONS = [
   { path: '/todo', label: 'To-Do & QC', menu: 'Todo' },
   { path: '/pengiriman', label: 'Pengiriman', menu: 'Pengiriman' },
   { path: '/crm', label: 'CRM', menu: 'CRM' },
+  { path: '/marketing', label: 'Marketing', menu: 'Marketing' },
   { path: '/calendar', label: 'Calendar', menu: 'Calendar' },
   { path: '/notes', label: 'Notes', menu: 'Notes' },
   { path: '/knowledge', label: 'Knowledge Base', menu: 'Knowledge' },

@@ -41,6 +41,7 @@ const AccountingBalanceSheetPage = lazyPage(() => import('./Pages/AccountingBala
 const NotesPage = lazyPage(() => import('./Pages/NotesPage'));
 const StoragePage = lazyPage(() => import('./Pages/StoragePage'));
 const CrmPage = lazyPage(() => import('./Pages/CrmPage'));
+const MarketingPage = lazyPage(() => import('./Pages/MarketingPage'));
 const QuotePage = lazyPage(() => import('./Pages/QuotePage'));
 const PengirimanPage = lazyPage(() => import('./Pages/PengirimanPage'));
 const AbsensiPage = lazyPage(() => import('./Pages/AbsensiPage'));
@@ -121,6 +122,7 @@ function App() {
         <Route path="/catalog/:slug/:projectSlug" element={<StoragePage />} />
         <Route path="/user-management" element={<UserManagementPage />} />
         <Route path="/crm" element={<CrmPage />} />
+        <Route path="/marketing" element={<MarketingPage />} />
         <Route path="/quote" element={<QuotePage />} />
         <Route path="/pengiriman" element={<PengirimanPage />} />
         <Route path="/quote/:id" element={<QuotePage />} />

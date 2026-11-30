@@ -523,6 +523,7 @@ const NavigationBar = () => {
         menuItem('Category', '/category', 'Category', <SiWikibooks />),
         menuItem('Todo', '/todo', 'To-Do & QC', <LuClipboardList />),
         menuItem('CRM', '/crm', 'CRM', <BsPeopleFill />),
+        menuItem('Marketing', '/marketing', 'Marketing', <span role="img" aria-label="marketing">📣</span>),
         menuItem('Knowledge', '/knowledge', 'Knowledge Base', <span role="img" aria-label="knowledge">🧠</span>),
       ],
     },

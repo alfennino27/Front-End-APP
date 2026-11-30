@@ -13,6 +13,8 @@ export default function KoneksiMarketing({ dark, koneksi, onClose, onChanged }) 
   const [saText, setSaText] = useState('');
   const [tokenTh, setTokenTh] = useState('');
   const [tokenIg, setTokenIg] = useState('');
+  const [ttKey, setTtKey] = useState(koneksi.tiktok?.client_key || '');
+  const [ttSecret, setTtSecret] = useState('');
   const [igId, setIgId] = useState(/^\d+$/.test(koneksi.instagram?.ig_user_id || '') ? koneksi.instagram.ig_user_id : '');
   const [files, setFiles] = useState([]);
   const [proses, setProses] = useState(null);
@@ -176,7 +178,42 @@ export default function KoneksiMarketing({ dark, koneksi, onClose, onChanged }) 
         </> })}
 
         {Bagian({ id: "tiktok", judul: "🎵 TikTok", children: <>
-          <div style={{ fontSize: 13, color: T.muted }}>Belum aktif. Konektor dibuat setelah akun TikTok mulai posting.</div>
+          <Status ch="tiktok" ok={kon.tiktok?.punya_token} info={kon.tiktok?.username && `@${kon.tiktok.username}`} />
+          <Langkah>
+            <li>developers.tiktok.com → login → <b>Manage apps</b> → <b>Connect an app</b> (nama: KLF ERP).</li>
+            <li>Isi App icon, kategori, deskripsi, Terms &amp; Privacy URL (pakai halaman website KLF). Platform: <b>Web</b>, URL: https://www.karyalogamfurniture.com.</li>
+            <li><b>Add products → Login Kit</b> → Redirect URI: <code style={{ fontSize: 11, wordBreak: 'break-all' }}>https://api.karyalogamfurniture.com/marketing/tiktok/callback</code></li>
+            <li>Scopes: centang <b>user.info.basic</b>, <b>user.info.stats</b>, <b>video.list</b>.</li>
+            <li>Belum perlu submit review: pakai <b>Sandbox</b> → tambahkan akun TikTok KLF di <b>Target users</b>.</li>
+            <li>Salin <b>Client key</b> &amp; <b>Client secret</b> (Sandbox) ke bawah → Simpan → klik <b>Hubungkan akun TikTok</b> dan login dengan akun KLF.</li>
+          </Langkah>
+          <input value={ttKey} onChange={(e) => setTtKey(e.target.value.trim())} placeholder="Client key" style={{ ...inp, marginBottom: 10 }} />
+          <input value={ttSecret} onChange={(e) => setTtSecret(e.target.value.trim())} type="password" placeholder={kon.tiktok?.punya_client_secret ? 'Client secret tersimpan — isi hanya jika mengganti' : 'Client secret'} style={{ ...inp, marginBottom: 10 }} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button disabled={sibuk || !ttKey} onClick={async () => {
+              setProses('simpan-tiktok');
+              try {
+                const r = await fetch(`${baseUrl}/marketing/koneksi/tiktok`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_key: ttKey, ...(ttSecret ? { client_secret: ttSecret } : {}) }) });
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.message);
+                setKon((k) => ({ ...k, tiktok: j }));
+                setTtSecret('');
+                tulis('tiktok', 'Tersimpan. Lanjut klik “Hubungkan akun TikTok”.');
+              } catch (e) { tulis('tiktok', e.message, false); }
+              setProses(null);
+            }} style={btn(false)}>{proses === 'simpan-tiktok' ? 'Menyimpan…' : '💾 Simpan key'}</button>
+            <button disabled={sibuk || !(kon.tiktok?.client_key && kon.tiktok?.punya_client_secret)} onClick={async () => {
+              setProses('login-tiktok');
+              try {
+                const r = await fetch(`${baseUrl}/marketing/tiktok/auth-url`);
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.message);
+                window.location.href = j.url;
+              } catch (e) { tulis('tiktok', e.message, false); setProses(null); }
+            }} style={btn(true)}>{proses === 'login-tiktok' ? 'Membuka TikTok…' : kon.tiktok?.punya_token ? '🔗 Hubungkan ulang' : '🔗 Hubungkan akun TikTok'}</button>
+            {kon.tiktok?.punya_token && <button disabled={sibuk} onClick={() => sinkron('tiktok')} style={btn(false)}>{proses === 'sync-tiktok' ? 'Menyinkron…' : '🔄 Sinkron sekarang'}</button>}
+          </div>
+          <Pesan ch="tiktok" />
         </> })}
       </div>
     </div>

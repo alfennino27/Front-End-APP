@@ -122,6 +122,15 @@ export default function Marketing() {
     setLoading(false);
   }, [baseUrl, bulan]);
   useEffect(() => { muat(); }, [muat]);
+  // Kembali dari login TikTok (callback server → /marketing?tiktok=ok|gagal: …)
+  const [infoTiktok, setInfoTiktok] = useState(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('tiktok');
+    if (!q) return;
+    setTab('tiktok');
+    setInfoTiktok(q === 'ok' ? { ok: true, t: '✅ TikTok terhubung. Video sedang ditarik — muat ulang halaman ini dalam ±1 menit.' } : { ok: false, t: `TikTok ${q}` });
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
   // Jumlah draft Threads yang menunggu (badge tab), tanpa harus membuka tabnya dulu
   useEffect(() => {
     fetch(`${baseUrl}/marketing/threads-draft`).then((r) => (r.ok ? r.json() : [])).then((l) => {
@@ -211,16 +220,17 @@ export default function Marketing() {
       { label: 'Threads (views)', data: ms.map((m) => B.threads?.[m]?.views || 0), backgroundColor: dark ? '#cfcfcf' : '#333', stack: 's' },
       { label: 'LinkedIn (impresi)', data: ms.map((m) => B.linkedin?.[m]?.views || 0), backgroundColor: '#0A66C2aa', stack: 's' },
       { label: 'Instagram (views)', data: ms.map((m) => B.instagram?.[m]?.views || 0), backgroundColor: CH.instagram.warna, stack: 's' },
+      { label: 'TikTok (views)', data: ms.map((m) => B.tiktok?.[m]?.views || 0), backgroundColor: CH.tiktok.warna, stack: 's' },
     ] },
     options: { ...baseOpt, scales: { x: { ...sumbu, stacked: true, grid: { display: false } }, y: { ...sumbu, stacked: true, ticks: { ...sumbu.ticks, callback: (v) => fmtK(v) } } } },
   }), [ms, B, dark, baseOpt, sumbu]);
 
-  const jangkauan = useCallback((m) => (B.seo?.[m]?.impressions || 0) + (B.threads?.[m]?.views || 0) + (B.linkedin?.[m]?.views || 0) + (B.instagram?.[m]?.views || 0), [B]);
-  const interaksi = (m) => (B.threads?.[m]?.interactions || 0) + (B.linkedin?.[m]?.interactions || 0) + (B.instagram?.[m]?.interactions || 0);
+  const jangkauan = useCallback((m) => (B.seo?.[m]?.impressions || 0) + (B.threads?.[m]?.views || 0) + (B.linkedin?.[m]?.views || 0) + (B.instagram?.[m]?.views || 0) + (B.tiktok?.[m]?.views || 0), [B]);
+  const interaksi = (m) => (B.threads?.[m]?.interactions || 0) + (B.linkedin?.[m]?.interactions || 0) + (B.instagram?.[m]?.interactions || 0) + (B.tiktok?.[m]?.interactions || 0);
   const klik = (m) => (B.seo?.[m]?.clicks || 0) + (B.linkedin?.[m]?.clicks || 0);
   const follower = (m) => {
-    const a = B.threads?.[m]?.followers; const b = B.instagram?.[m]?.followers;
-    return a == null && b == null ? null : (a || 0) + (b || 0);
+    const v = [B.threads?.[m]?.followers, B.instagram?.[m]?.followers, B.tiktok?.[m]?.followers];
+    return v.every((x) => x == null) ? null : v.reduce((t, x) => t + (x || 0), 0);
   };
 
   const cfgOA = useMemo(() => ({
@@ -257,6 +267,7 @@ export default function Marketing() {
   const cfgThreads = useMemo(() => cfgSosmed('threads'), [cfgSosmed]);
   const cfgLinkedin = useMemo(() => cfgSosmed('linkedin'), [cfgSosmed]);
   const cfgInstagram = useMemo(() => cfgSosmed('instagram'), [cfgSosmed]);
+  const cfgTiktok = useMemo(() => cfgSosmed('tiktok'), [cfgSosmed]);
 
   // ── VIEW: Ringkasan ─────────────────────────────────────────────────────────
   const KartuChannel = ({ ch, rows, kosong }) => (
@@ -291,9 +302,9 @@ export default function Marketing() {
           <Kpi l="Total Jangkauan Organik" v={fmtK(jangkauan(bulan))} d={<><Delta cur={jangkauan(bulan)} prev={adaPrev(jangkauan)} />{vsLalu}</>} warna={T.navy} hl />
           <Kpi l="Total Interaksi" v={fmtK(interaksi(bulan))} d={<><Delta cur={interaksi(bulan)} prev={adaPrev(interaksi)} />{vsLalu}</>} warna={WARNA.purple} />
           <Kpi l="Klik ke Website" v={fmt(klik(bulan))} d={<><Delta cur={klik(bulan)} prev={adaPrev(klik)} />{vsLalu}</>} warna={WARNA.blue} />
-          <Kpi l="Follower Threads + IG" v={fmt(follower(bulan))} d={<><Delta cur={follower(bulan)} prev={follower(prev)} />{vsLalu}</>} warna={WARNA.green} />
+          <Kpi l="Follower Threads + IG + TikTok" v={fmt(follower(bulan))} d={<><Delta cur={follower(bulan)} prev={follower(prev)} />{vsLalu}</>} warna={WARNA.green} />
         </div>
-        <Note style={{ marginTop: 10 }}>Jangkauan organik = impresi Google + views Threads + impresi LinkedIn + views Instagram. Klik = klik dari Google + klik LinkedIn. Threads & Instagram dihitung dari konten yang diposting di bulan itu.</Note>
+        <Note style={{ marginTop: 10 }}>Jangkauan organik = impresi Google + views Threads + impresi LinkedIn + views Instagram + views TikTok. Klik = klik dari Google + klik LinkedIn. Threads, Instagram & TikTok dihitung dari konten yang diposting di bulan itu.</Note>
 
         <Sec kanan={<span style={{ fontSize: 12, color: T.muted, fontWeight: 400 }}>klik kartu untuk detail</span>}>Per channel — {lblPanjang(bulan)}</Sec>
         <div style={grid(300)}>
@@ -321,7 +332,12 @@ export default function Marketing() {
             ['Engagement rate', pctTxt(i.er), <Delta cur={i.er} prev={ip?.er} abs unit=" poin" />],
             ['Follower', fmt(i.followers), <Delta cur={i.followers} prev={ip?.followers} />],
           ] : []} />
-          <KartuChannel ch="tiktok" kosong="Belum aktif — akan tampil views, engagement rate, follower & video winning setelah akun dihubungkan." />
+          <KartuChannel ch="tiktok" kosong={!B.tiktok?.[bulan] && (kon.tiktok?.punya_token ? 'Belum ada video bulan ini.' : 'Belum terhubung — hubungkan akun TikTok di ⚙️ Koneksi.')} rows={B.tiktok?.[bulan] ? [
+            ['Views', fmtK(B.tiktok[bulan].views), <Delta cur={B.tiktok[bulan].views} prev={B.tiktok?.[prev]?.views} />],
+            ['Engagement rate', pctTxt(B.tiktok[bulan].er), <Delta cur={B.tiktok[bulan].er} prev={B.tiktok?.[prev]?.er} abs unit=" poin" />],
+            ['Video', fmt(B.tiktok[bulan].posts), <Delta cur={B.tiktok[bulan].posts} prev={B.tiktok?.[prev]?.posts} />],
+            ['Follower', fmt(B.tiktok[bulan].followers), <Delta cur={B.tiktok[bulan].followers} prev={B.tiktok?.[prev]?.followers} />],
+          ] : []} />
         </div>
 
         <Sec>Tren 12 bulan — jangkauan per channel</Sec>
@@ -330,7 +346,7 @@ export default function Marketing() {
         <Sec>Tabel perbandingan bulanan</Sec>
         <div style={{ ...card, overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>{['Bulan', 'Impresi Google', 'Klik Google', 'Views Threads', 'Impresi LinkedIn', 'Views IG', 'Total', 'vs bln lalu'].map((h, k) => <th key={h} style={{ ...th, textAlign: k ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
+            <thead><tr>{['Bulan', 'Impresi Google', 'Klik Google', 'Views Threads', 'Impresi LinkedIn', 'Views IG', 'Views TikTok', 'Total', 'vs bln lalu'].map((h, k) => <th key={h} style={{ ...th, textAlign: k ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
             <tbody>
               {[...ms].reverse().map((m, k, arr) => (
                 <tr key={m} style={{ background: m === bulan ? T.hl : '' }}>
@@ -340,6 +356,7 @@ export default function Marketing() {
                   <td style={td}>{fmt(B.threads?.[m]?.views)}</td>
                   <td style={td}>{fmt(B.linkedin?.[m]?.views)}</td>
                   <td style={td}>{fmt(B.instagram?.[m]?.views)}</td>
+                  <td style={td}>{fmt(B.tiktok?.[m]?.views)}</td>
                   <td style={{ ...td, fontWeight: 700 }}>{fmt(jangkauan(m))}</td>
                   <td style={td}>{arr[k + 1] ? <Delta cur={jangkauan(m)} prev={jangkauan(arr[k + 1])} /> : '—'}</td>
                 </tr>
@@ -589,13 +606,47 @@ export default function Marketing() {
     );
   };
 
-  const vTiktok = () => (
-    <div style={{ textAlign: 'center', padding: '50px 20px', border: `1px dashed ${dark ? '#333' : '#ddd'}`, borderRadius: 12, color: T.muted }}>
-      <div style={{ fontSize: 42 }}>🎵</div>
-      <h3 style={{ margin: '8px 0', color: T.text }}>TikTok belum aktif</h3>
-      <div style={{ maxWidth: 460, margin: '0 auto', lineHeight: 1.6 }}>Setelah akun TikTok mulai aktif dan dihubungkan, halaman ini menampilkan views, engagement rate, follower, tren bulanan, dan video 🏆 winning / ⚠️ kurang perform — formatnya sama seperti Instagram.</div>
-    </div>
-  );
+  const [ttSort, setTtSort] = useState('views');
+  const vTiktok = () => {
+    const d = B.tiktok?.[bulan]; const dp = B.tiktok?.[prev];
+    const posts = data?.posts?.tiktok || [];
+    if (!kon.tiktok?.punya_token) return <><SumberInfo ch="tiktok" /><Kosong ch="tiktok" pesan="TikTok belum dihubungkan" /></>;
+    const list = [...posts].sort((a, b) => (b[ttSort] || 0) - (a[ttSort] || 0));
+    return (
+      <>
+        <SumberInfo ch="tiktok" />
+        {d ? (
+          <div style={grid(150)}>
+            <Kpi l="Views" v={fmt(d.views)} d={<><Delta cur={d.views} prev={dp?.views} />{vsLalu}</>} warna={T.navy} hl />
+            <Kpi l="Engagement rate" v={pctTxt(d.er)} d={<><Delta cur={d.er} prev={dp?.er} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
+            <Kpi l="Interaksi" v={fmt(d.interactions)} d={<><Delta cur={d.interactions} prev={dp?.interactions} />{vsLalu} · {d.posts} video</>} warna={WARNA.blue} />
+            <Kpi l="Follower" v={fmt(d.followers)} d={<><Delta cur={d.followers} prev={dp?.followers} />{vsLalu}</>} warna={WARNA.green} />
+          </div>
+        ) : <Note>Belum ada video di {lblPanjang(bulan)}.</Note>}
+        <Note style={{ marginTop: 10 }}>Engagement rate = (like + komentar + share) ÷ views. Views & interaksi dihitung dari video yang diposting di bulan itu (total sampai hari ini).</Note>
+        <Sec>Tren 12 bulan</Sec>
+        <div style={card}><Grafik config={cfgTiktok} /></div>
+        <Sec kanan={<Seg opsi={[['views', 'Views'], ['er', 'ER'], ['shares', 'Share']]} nilai={ttSort} onPilih={setTtSort} />}>Video {lblPanjang(bulan)} ({posts.length})</Sec>
+        {list.length ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(140px,1fr))', gap: 10 }}>
+            {list.map((p) => (
+              <a key={p.post_id} href={p.permalink || undefined} target="_blank" rel="noreferrer" style={{ border: T.border, borderRadius: 10, overflow: 'hidden', background: T.card, color: T.text, textDecoration: 'none' }}>
+                <div style={{ aspectRatio: '9/14', position: 'relative', background: dark ? '#2a2a2a' : '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: T.muted, padding: 8, textAlign: 'center' }}>
+                  {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : null}
+                  <span>{p.judul}</span>
+                  <span style={{ position: 'absolute', top: 6, right: 6 }}><Tag jenis={labelKonten(p, posts)} dark={dark} /></span>
+                </div>
+                <div style={{ padding: '8px 10px', fontSize: 12 }}>
+                  <b style={{ fontSize: 15 }}>{fmtK(p.views)}</b> views · ER {pctTxt(p.er)}
+                  <div style={{ color: T.muted }}>❤️ {fmt(p.likes)} · 💬 {fmt(p.comments)} · ↗ {fmt(p.shares)} · {p.tanggal.slice(8)}/{p.tanggal.slice(5, 7)}</div>
+                </div>
+              </a>
+            ))}
+          </div>
+        ) : <Note>Belum ada video di bulan ini.</Note>}
+      </>
+    );
+  };
 
   const isi = () => {
     if (loading && !data) return <div style={{ textAlign: 'center', padding: 60, color: T.muted }}>Memuat…</div>;
@@ -629,10 +680,13 @@ export default function Marketing() {
       <div style={{ display: 'flex', borderBottom: `2px solid ${dark ? '#333' : '#e8e8e8'}`, overflowX: 'auto', marginBottom: 16, WebkitOverflowScrolling: 'touch' }}>
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className="no-active" style={{ padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', fontWeight: tab === k ? 700 : 400, color: tab === k ? T.navy : T.muted, borderBottom: tab === k ? `2px solid ${T.navy}` : '2px solid transparent', marginBottom: -2, whiteSpace: 'nowrap', fontSize: 14 }}>
-            {l}{k === 'draft' && jmlDraft > 0 && <span style={{ marginLeft: 5, background: '#2e7d32', color: '#fff', borderRadius: 9, padding: '0 6px', fontSize: 11, fontWeight: 700 }}>{jmlDraft}</span>}{k === 'tiktok' && <span style={{ fontSize: 10, background: dark ? '#333' : '#eee', color: '#888', borderRadius: 4, padding: '1px 5px', marginLeft: 5 }}>belum aktif</span>}
+            {l}{k === 'draft' && jmlDraft > 0 && <span style={{ marginLeft: 5, background: '#2e7d32', color: '#fff', borderRadius: 9, padding: '0 6px', fontSize: 11, fontWeight: 700 }}>{jmlDraft}</span>}{k === 'tiktok' && !kon.tiktok?.punya_token && <span style={{ fontSize: 10, background: dark ? '#333' : '#eee', color: '#888', borderRadius: 4, padding: '1px 5px', marginLeft: 5 }}>belum terhubung</span>}
           </button>
         ))}
       </div>
+      {infoTiktok && (
+        <div onClick={() => setInfoTiktok(null)} style={{ fontSize: 13, borderRadius: 10, padding: '10px 12px', marginBottom: 12, cursor: 'pointer', background: infoTiktok.ok ? (dark ? '#16291a' : '#edf7ee') : (dark ? '#2a1717' : '#fdeeee'), color: infoTiktok.ok ? (dark ? '#9bd16a' : '#2e6b23') : '#a32d2d' }}>{infoTiktok.t} <span style={{ opacity: 0.6 }}>(tutup)</span></div>
+      )}
       {isi()}
       {showKoneksi && <KoneksiMarketing dark={dark} koneksi={kon} onClose={() => setShowKoneksi(false)} onChanged={muat} />}
     </div>

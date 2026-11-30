@@ -573,15 +573,18 @@ export default function Marketing() {
                   <span>{p.judul}</span>
                   <span style={{ position: 'absolute', top: 6, left: 6, fontSize: 10, background: 'rgba(0,0,0,.55)', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>{p.tipe === 'Reel' ? '🎬 Reel' : p.tipe === 'Carousel' ? '🗂️' : '🖼️'}</span>
                   <span style={{ position: 'absolute', top: 6, right: 6 }}><Tag jenis={labelKonten(p, posts)} dark={dark} /></span>
+                  {p.dipakai_iklan && <span title={`Juga dipakai di ${p.dipakai_iklan.iklan} iklan Meta (${fmt(p.dipakai_iklan.impresi)} impresi iklan). Angka di kartu ini = organik saja.`} style={{ position: 'absolute', bottom: 6, left: 6, fontSize: 10, fontWeight: 700, background: '#1877F2', color: '#fff', padding: '2px 6px', borderRadius: 4 }}>📢 Iklan</span>}
                 </div>
                 <div style={{ padding: '8px 10px', fontSize: 12 }}>
                   <b style={{ fontSize: 15 }}>{fmtK(p.views)}</b> views · ER {pctTxt(p.er)}
                   <div style={{ color: T.muted }}>❤️ {fmt(p.likes)} · 💬 {fmt(p.comments)} · 🔖 {fmt(p.saves)} · {p.tanggal.slice(8)}/{p.tanggal.slice(5, 7)}</div>
+                  {p.dipakai_iklan && <div style={{ color: '#1877F2', marginTop: 2 }}>📢 juga iklan: {fmtK(p.dipakai_iklan.impresi)} impresi (tidak dihitung)</div>}
                 </div>
               </a>
             ))}
           </div>
         ) : <Note>Belum ada konten di bulan ini.</Note>}
+        <Note style={{ marginTop: 12 }}>Semua angka Instagram di sini <b>organik saja</b>. Konten bertanda 📢 Iklan juga dipakai sebagai materi iklan Meta — impresi iklannya tidak ikut dihitung (lihat di menu CRM). Iklan yang tidak tampil di profil tidak masuk ke sini sama sekali.</Note>
       </>
     );
   };

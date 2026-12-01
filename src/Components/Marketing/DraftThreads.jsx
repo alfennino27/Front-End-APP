@@ -214,6 +214,16 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       x.posts[i].f.splice(pos, 0, id);
     });
   }
+  async function segarkanGaleri() {
+    setProses('galeri');
+    try {
+      const j = await panggil(`/marketing/threads-draft/${ed.id}/segarkan-galeri`, { method: 'POST' });
+      setEd((x) => ({ ...x, galeri: j.draft.galeri }));
+      setList((l) => l.map((x) => (x.id === ed.id ? { ...x, galeri: j.draft.galeri } : x)));
+      alert(j.tambah > 0 ? `${j.tambah} foto baru ditambahkan ke galeri.` : 'Galeri sudah lengkap — tidak ada foto baru.');
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
   async function jadwalkan(abaikan) {
     const t = new Date(sheet?.jadwal || '');
     if (Number.isNaN(t.getTime())) { alert('Isi tanggal & jam dulu.'); return; }
@@ -270,11 +280,24 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     if (sheet.jenis === 'foto') {
       const dipakai = new Set(ed.posts.flatMap((p) => p.f));
       const sel = sheet.sel || [];
+      // filter per grup sumber (Barang Jadi, Progres, WA, …)
+      const grupDari = (src) => (/^Progres/.test(src) ? 'Progres' : /^WA/.test(src) ? 'WhatsApp' : /^Referensi/.test(src) ? 'Referensi' : src || 'Lain');
+      const semuaGrup = [...new Set((ed.galeri || []).map((f) => grupDari(f.sumber)))];
+      const nGrup = (g) => (ed.galeri || []).filter((f) => grupDari(f.sumber) === g).length;
+      const tampilGaleri = (ed.galeri || []).filter((f) => !sheet.grup || grupDari(f.sumber) === sheet.grup);
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Pilih foto untuk post {sheet.i + 1}</div>
-          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 12px' }}>Dari foto item, progres per category, Barang Jadi & foto WhatsApp invoice ini. Bisa juga upload baru.</div>
+          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span>Semua foto invoice ini: Barang Jadi, progres & balasan komentar, foto item, referensi, WhatsApp. Bisa juga upload baru.</span>
+            <button className="no-active" disabled={!!proses} style={btnSm()} onClick={segarkanGaleri}>{proses === 'galeri' ? 'Memuat…' : '🔄 Tarik ulang foto dari ERP'}</button>
+          </div>
+          <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 10, paddingBottom: 2 }}>
+            {[['', `Semua (${(ed.galeri || []).length})`], ...semuaGrup.map((g) => [g, `${g} (${nGrup(g)})`])].map(([g, l]) => (
+              <button key={g || 'semua'} className="no-active" onClick={() => setSheet({ ...sheet, grup: g })} style={{ ...btnSm(), whiteSpace: 'nowrap', flexShrink: 0, ...((sheet.grup || '') === g ? { background: '#013175', color: '#fff', border: 'none' } : {}) }}>{l}</button>
+            ))}
+          </div>
           <div onDragOver={(e) => { if ([...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files?.length) { e.preventDefault(); uploadFoto(e.dataTransfer.files); } }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(105px,1fr))', gap: 8 }}>
-            {(ed.galeri || []).map((f) => {
+            {tampilGaleri.map((f) => {
               const on = sel.includes(f.id);
               return (
                 <div key={f.id} onClick={() => setSheet({ ...sheet, sel: on ? sel.filter((x) => x !== f.id) : [...sel, f.id] })} style={{ aspectRatio: '1/1', borderRadius: 8, position: 'relative', cursor: 'pointer', overflow: 'hidden', border: `3px solid ${on ? '#2e7d32' : 'transparent'}`, background: dark ? '#2a2a2a' : '#eee' }}>

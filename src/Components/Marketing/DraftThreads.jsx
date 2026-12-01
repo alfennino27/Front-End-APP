@@ -10,6 +10,7 @@ const MAKS = 500;
 const STATUS = {
   baru: ['Draft baru', '#EAF3FB', '#1f6fbf', '#22304d', '#8fb4ff'],
   edit: ['Diedit', '#FDF3E3', '#a36200', '#3a2a10', '#f3c77a'],
+  terjadwal: ['Terjadwal', '#E6F4F1', '#0f6b5c', '#12302b', '#7fd6c4'],
   memposting: ['Memposting…', '#EEEDFE', '#5b52c9', '#2d1f4a', '#c4a5ff'],
   gagal: ['Gagal posting', '#FDEEEE', '#a32d2d', '#2a1717', '#f19a9a'],
   terbit: ['Terbit', '#EDF5E1', '#3f6d10', '#16291a', '#9bd16a'],
@@ -17,6 +18,12 @@ const STATUS = {
 };
 const GAYA = [['cerita', 'Cerita proyek'], ['edukasi', 'Edukasi material'], ['bts', 'Behind the scene'], ['singkat', 'Singkat (1–2 post)']];
 const esc = (s) => String(s || '');
+const fmtJadwal = (iso) => (iso ? new Date(iso).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : '-');
+// Date → nilai <input type="datetime-local"> (jam lokal perangkat)
+const keInputLokal = (dt) => { const d = new Date(dt); const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+const besokJam = (h) => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(h, 0, 0, 0); return d; };
+const isGambar = (f) => /^image\//.test(f.type) || /\.(heic|heif)$/i.test(f.name || '');
+const DRAG_KEY = 'application/x-klf-foto';
 
 // Mirror cekPrivasi server (utils/marketing/threadsDraft.js) supaya peringatan langsung muncul saat mengetik.
 function cekPrivasi(posts, setuju, terlarang = []) {
@@ -49,6 +56,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const [proses, setProses] = useState(null);
   const [pesan, setPesan] = useState(null);
   const [sheet, setSheet] = useState(null); // {jenis:'foto'|'post'|'invoice', ...}
+  const [dropKe, setDropKe] = useState(null); // index post yang sedang disorot saat drag
 
   const img = (u) => (u && u.startsWith('/') ? baseUrl + u : u);
   const btn = (jenis) => ({
@@ -73,6 +81,17 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   }, [baseUrl]);
   useEffect(() => { muat(); }, [muat]);
   useEffect(() => { onJumlah?.(list.filter((d) => ['baru', 'edit', 'gagal'].includes(d.status)).length); }, [list, onJumlah]);
+
+  // File yang dijatuhkan di luar area post jangan membuka gambar di tab (edit yang belum disimpan hilang)
+  useEffect(() => {
+    if (!bukaId) return undefined;
+    const cegah = (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); };
+    const lepas = () => setDropKe(null);
+    window.addEventListener('dragover', cegah);
+    window.addEventListener('drop', cegah);
+    window.addEventListener('dragend', lepas);
+    return () => { window.removeEventListener('dragover', cegah); window.removeEventListener('drop', cegah); window.removeEventListener('dragend', lepas); };
+  }, [bukaId]);
 
   const buka = (d) => { setBukaId(d.id); setEd(JSON.parse(JSON.stringify(d))); setKotor(false); setMView('edit'); setPesan(null); window.scrollTo(0, 0); };
   const tutupEditor = () => {
@@ -130,16 +149,91 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     }
     setProses(null);
   }
-  async function uploadFoto(files) {
-    if (!files?.length) return;
+  // keIndex = index post → foto hasil upload langsung ditempel ke post itu (drag & drop file)
+  async function uploadFoto(files, keIndex = null) {
+    const daftar = [...(files || [])].filter(isGambar);
+    if (!daftar.length) { if (files?.length) alert('Hanya file gambar yang bisa ditambahkan.'); return; }
     setProses('upload');
     try {
       const fd = new FormData();
-      [...files].forEach((f) => fd.append('files', f));
+      daftar.slice(0, 10).forEach((f) => fd.append('files', f));
       const j = await panggil(`/marketing/threads-draft/${ed.id}/foto`, { method: 'POST', body: fd });
-      setEd((x) => ({ ...x, galeri: j.draft.galeri }));
-      setSheet((s) => (s ? { ...s, sel: [...(s.sel || []), ...j.baru.map((f) => f.id)] } : s));
+      const idBaru = j.baru.map((f) => f.id);
+      if (keIndex === null) {
+        setEd((x) => ({ ...x, galeri: j.draft.galeri }));
+        setSheet((s) => (s ? { ...s, sel: [...(s.sel || []), ...idBaru] } : s));
+      } else {
+        let lebih = 0;
+        ubah((x) => {
+          x.galeri = j.draft.galeri;
+          const f = x.posts[keIndex].f;
+          idBaru.forEach((id) => { if (f.length < 10) f.push(id); else lebih++; });
+        });
+        if (lebih) alert(`Maksimal 10 foto per post — ${lebih} foto masuk galeri saja.`);
+      }
     } catch (e) { alert(e.message); }
+    setProses(null);
+  }
+
+  // ── Drag & drop foto: file dari komputer, foto antar post / urutan, atau dari galeri ──
+  function mulaiSeret(e, data) {
+    e.dataTransfer.setData(DRAG_KEY, JSON.stringify(data));
+    e.dataTransfer.effectAllowed = data.dari === null ? 'copy' : 'move';
+  }
+  function bolehDrop(e, i) {
+    const t = [...(e.dataTransfer.types || [])];
+    if (!t.includes('Files') && !t.includes(DRAG_KEY)) return;
+    if (ed.status === 'terbit' || ed.status === 'memposting' || ed.posts[i]?.threads_id) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = t.includes('Files') ? 'copy' : 'move';
+    if (dropKe !== i) setDropKe(i);
+  }
+  // sebelum = index foto tujuan (sisipkan sebelum foto itu); null = taruh di akhir
+  function jatuhkan(e, i, sebelum = null) {
+    e.preventDefault(); e.stopPropagation();
+    setDropKe(null);
+    if (ed.posts[i]?.threads_id || ['terbit', 'memposting'].includes(ed.status)) return;
+    if (e.dataTransfer.files?.length) { uploadFoto(e.dataTransfer.files, i); return; }
+    let data;
+    try { data = JSON.parse(e.dataTransfer.getData(DRAG_KEY) || 'null'); } catch { data = null; }
+    if (!data?.id) return;
+    const { id, dari, j } = data;
+    if (dari !== null && dari !== undefined && ed.posts[dari]?.threads_id) return;
+    const tujuan = ed.posts[i].f;
+    if (dari !== i && tujuan.includes(id)) { // sudah ada di post tujuan
+      if (dari !== null && dari !== undefined) ubah((x) => { x.posts[dari].f.splice(j, 1); });
+      return;
+    }
+    if (dari !== i && tujuan.length >= 10) { alert('Maksimal 10 foto per post.'); return; }
+    ubah((x) => {
+      let pos = sebelum === null ? x.posts[i].f.length : sebelum;
+      if (dari !== null && dari !== undefined) {
+        x.posts[dari].f.splice(j, 1);
+        if (dari === i && j < pos) pos -= 1;
+      }
+      x.posts[i].f.splice(pos, 0, id);
+    });
+  }
+  async function jadwalkan(abaikan) {
+    const t = new Date(sheet?.jadwal || '');
+    if (Number.isNaN(t.getTime())) { alert('Isi tanggal & jam dulu.'); return; }
+    if (t.getTime() < Date.now() + 60 * 1000) { alert('Waktu jadwal harus di masa depan.'); return; }
+    setSheet(null); setProses('jadwal'); setPesan(null);
+    try {
+      if (kotor) await simpan(true);
+      const d = await panggil(`/marketing/threads-draft/${ed.id}/jadwal`, { method: 'POST', body: JSON.stringify({ jadwal_at: t.toISOString(), abaikan_peringatan: abaikan }) });
+      ganti(d);
+      setPesan({ ok: true, t: `🗓 Dijadwalkan terbit ${fmtJadwal(d.jadwal_at)}. Draft masih bisa diedit — yang terbit versi tersimpan.` });
+    } catch (e) { setPesan({ ok: false, t: e.message }); }
+    setProses(null);
+  }
+  async function batalkanJadwal() {
+    if (!window.confirm('Batalkan jadwal posting ini?')) return;
+    setProses('jadwal');
+    try {
+      ganti(await panggil(`/marketing/threads-draft/${ed.id}/jadwal`, { method: 'DELETE' }));
+      setPesan({ ok: true, t: 'Jadwal dibatalkan' });
+    } catch (e) { setPesan({ ok: false, t: e.message }); }
     setProses(null);
   }
   async function buatDariInvoice(kode) {
@@ -179,7 +273,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Pilih foto untuk post {sheet.i + 1}</div>
           <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 12px' }}>Dari foto item, progres per category, Barang Jadi & foto WhatsApp invoice ini. Bisa juga upload baru.</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(105px,1fr))', gap: 8 }}>
+          <div onDragOver={(e) => { if ([...(e.dataTransfer.types || [])].includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files?.length) { e.preventDefault(); uploadFoto(e.dataTransfer.files); } }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(105px,1fr))', gap: 8 }}>
             {(ed.galeri || []).map((f) => {
               const on = sel.includes(f.id);
               return (
@@ -192,7 +286,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               );
             })}
             <label style={{ aspectRatio: '1/1', borderRadius: 8, border: `2px dashed ${dark ? '#444' : '#ccc'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, cursor: 'pointer', fontSize: 13, textAlign: 'center' }}>
-              {proses === 'upload' ? 'Mengupload…' : '⬆️ Upload'}
+              {proses === 'upload' ? 'Mengupload…' : isMobile ? '⬆️ Upload' : '⬆️ Upload / seret file ke sini'}
               <input type="file" accept="image/*" multiple hidden onChange={(e) => uploadFoto(e.target.files)} />
             </label>
           </div>
@@ -208,13 +302,26 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       const blok = lebih >= 0 || kosong >= 0;
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Posting ke Threads?</div>
-          <div style={{ fontSize: 13, color: T.muted }}>Utas {ed.posts.length} post · {ed.posts.reduce((s, p) => s + p.f.length, 0)} foto akan langsung terbit di akun Threads KLF. Post yang sudah terbit tidak bisa diedit dari ERP. Proses ±10–60 detik.</div>
+          <div style={{ fontSize: 13, color: T.muted }}>Utas {ed.posts.length} post · {ed.posts.reduce((s, p) => s + p.f.length, 0)} foto terbit di akun Threads KLF — sekarang atau terjadwal. Post yang sudah terbit tidak bisa diedit dari ERP. Proses ±10–60 detik.</div>
           {lebih >= 0 && <Flag>⛔ Post {lebih + 1} lebih dari {MAKS} karakter — perpendek dulu.</Flag>}
           {kosong >= 0 && <Flag>⛔ Post {kosong + 1} masih kosong.</Flag>}
           {flags.map((f) => <Flag key={f}>⚠️ {f}</Flag>)}
+          <div style={{ marginTop: 14, padding: 12, borderRadius: 10, border: T.border, background: T.soft }}>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>🗓 Jadwalkan</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+              {[['Besok 09.00', besokJam(9)], ['Besok 12.00', besokJam(12)], ['Besok 19.00', besokJam(19)]].map(([l, d]) => (
+                <button key={l} className="no-active" style={{ ...btnSm(), ...(sheet.jadwal === keInputLokal(d) ? { background: '#013175', color: '#fff', border: 'none' } : {}) }} onClick={() => setSheet({ ...sheet, jadwal: keInputLokal(d) })}>{l}</button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input type="datetime-local" value={sheet.jadwal || ''} min={keInputLokal(Date.now() + 2 * 60 * 1000)} onChange={(e) => setSheet({ ...sheet, jadwal: e.target.value })} style={{ flex: '1 1 200px', padding: '9px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text, fontSize: 16, minHeight: 40, boxSizing: 'border-box' }} />
+              <button className="no-active" disabled={blok || !sheet.jadwal} style={{ ...btn('primary'), opacity: blok || !sheet.jadwal ? 0.5 : 1 }} onClick={() => jadwalkan(flags.length > 0)}>{ed.status === 'terjadwal' ? 'Ubah jadwal' : 'Jadwalkan'}</button>
+            </div>
+            <div style={{ fontSize: 11, color: T.muted, marginTop: 6 }}>Server memposting otomatis pada jam itu (selisih ±1 menit). Draft tetap bisa diedit sampai waktunya.</div>
+          </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14, flexWrap: 'wrap' }}>
             <button className="no-active" style={btn()} onClick={() => setSheet(null)}>Batal</button>
-            <button className="no-active" disabled={blok} style={{ ...btn('green'), opacity: blok ? 0.5 : 1 }} onClick={() => posting(flags.length > 0)}>{flags.length ? 'Tetap posting' : '✅ Posting sekarang'}</button>
+            <button className="no-active" disabled={blok} style={{ ...btn('green'), opacity: blok ? 0.5 : 1 }} onClick={() => posting(flags.length > 0)}>{flags.length ? 'Tetap posting sekarang' : '✅ Posting sekarang'}</button>
           </div>
         </> });
     }
@@ -241,14 +348,14 @@ export default function DraftThreads({ dark, T, onJumlah }) {
 
   // ── DAFTAR ─────────────────────────────────────────────────────────────────
   if (!ed) {
-    const grup = { menunggu: ['baru', 'edit', 'gagal', 'memposting'], terbit: ['terbit'], tolak: ['tolak'] };
+    const grup = { menunggu: ['baru', 'edit', 'gagal', 'memposting'], terjadwal: ['terjadwal'], terbit: ['terbit'], tolak: ['tolak'] };
     const n = (k) => (k === 'semua' ? list.length : list.filter((d) => grup[k].includes(d.status)).length);
     const tampil = list.filter((d) => filter === 'semua' || grup[filter].includes(d.status));
     return (
       <>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-          <div style={{ display: 'inline-flex', border: T.border, borderRadius: 8, overflow: 'hidden' }}>
-            {[['menunggu', 'Menunggu'], ['terbit', 'Terbit'], ['tolak', 'Ditolak'], ['semua', 'Semua']].map(([k, l]) => (
+          <div style={{ display: 'inline-flex', border: T.border, borderRadius: 8, overflow: 'hidden', maxWidth: '100%', overflowX: 'auto' }}>
+            {[['menunggu', 'Menunggu'], ['terjadwal', 'Terjadwal'], ['terbit', 'Terbit'], ['tolak', 'Ditolak'], ['semua', 'Semua']].map(([k, l]) => (
               <button key={k} className="no-active" onClick={() => setFilter(k)} style={{ border: 'none', background: filter === k ? '#013175' : T.card, color: filter === k ? '#fff' : T.muted, padding: '7px 12px', fontSize: 12, cursor: 'pointer', fontWeight: filter === k ? 600 : 400 }}>{l} ({n(k)})</button>
             ))}
           </div>
@@ -279,6 +386,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                             {d.status === 'terbit' ? <span>{d.statistik ? `👁 ${d.statistik.views.toLocaleString('id-ID')} views · ER ${String(d.statistik.er).replace('.', ',')}%` : 'statistik muncul setelah sync harian'} · terbit {String(d.terbit_at).slice(0, 10)}</span>
                               : d.status === 'tolak' ? <span>{d.alasan_tolak || ''}</span>
                                 : d.status === 'gagal' ? <span style={{ color: '#a32d2d' }}>⚠️ {String(d.error || '').slice(0, 80)}</span>
+                                  : d.status === 'terjadwal' ? <span style={{ color: dark ? '#7fd6c4' : '#0f6b5c', fontWeight: 600 }}>🗓 terbit {fmtJadwal(d.jadwal_at)}</span>
                                   : <span>✅ invoice selesai {d.invoice_selesai || '-'}</span>}
                           </div>
                         </div>
@@ -311,6 +419,14 @@ export default function DraftThreads({ dark, T, onJumlah }) {
         </div>
       )}
       {pesan && <Flag ok={pesan.ok}>{pesan.t}</Flag>}
+      {ed.status === 'terjadwal' && (
+        <Flag ok>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span>🗓 Terjadwal terbit <b>{fmtJadwal(ed.jadwal_at)}</b>. Perubahan yang disimpan sebelum jam itu ikut terbit.</span>
+            <button className="no-active" disabled={!!proses} style={btnSm('danger')} onClick={batalkanJadwal}>Batalkan jadwal</button>
+          </div>
+        </Flag>
+      )}
       {ed.status === 'gagal' && ed.error && <Flag>⚠️ Posting gagal: {ed.error}. Post yang sudah terbit tidak akan diposting ulang — perbaiki lalu klik Approve & Post lagi.</Flag>}
 
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0,1.25fr) minmax(0,1fr)', gap: 16, alignItems: 'start', marginTop: 10 }}>
@@ -346,10 +462,24 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               )}
             </div>
 
+            {!kunci && !isMobile && (ed.galeri || []).length > 0 && (
+              <details style={{ ...card, padding: 0, marginBottom: 10 }}>
+                <summary style={{ padding: '10px 14px', fontWeight: 700, cursor: 'pointer', fontSize: 13 }}>🖼 Galeri foto ({ed.galeri.length}) — seret ke post</summary>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '0 14px 12px', maxHeight: 260, overflowY: 'auto' }}>
+                  {ed.galeri.map((f) => (
+                    <div key={f.id} draggable onDragStart={(e) => mulaiSeret(e, { id: f.id, dari: null })} onDragEnd={() => setDropKe(null)} title={`${f.sumber || ''} · ${f.label || ''}`}
+                      style={{ width: 64, height: 64, borderRadius: 6, overflow: 'hidden', cursor: 'grab', flexShrink: 0, position: 'relative', background: dark ? '#2a2a2a' : '#eee', outline: ed.posts.some((p) => p.f.includes(f.id)) ? '2px solid #2e7d32' : 'none', outlineOffset: -2 }}>
+                      <img src={img(f.url)} alt="" loading="lazy" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
             {ed.posts.map((p, i) => {
               const terkunci = kunci || !!p.threads_id;
               return (
-                <div key={i} style={{ ...card, padding: 12, marginBottom: 10 }}>
+                <div key={i} onDragOver={(e) => bolehDrop(e, i)} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropKe((x) => (x === i ? null : x)); }} onDrop={(e) => jatuhkan(e, i)}
+                  style={{ ...card, padding: 12, marginBottom: 10, ...(dropKe === i ? { outline: '3px dashed #2e7d32', outlineOffset: -3, background: dark ? '#16291a' : '#f1f8ef' } : {}) }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: T.muted, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                     <span>POST {i + 1}{i === 0 ? ' · pembuka (hook)' : ''}{p.threads_id ? ' · ✅ sudah terbit' : ''}</span>
                     {!terkunci && (
@@ -364,8 +494,9 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                   <div style={{ fontSize: 11, textAlign: 'right', marginTop: 2, color: esc(p.t).length > MAKS ? '#a32d2d' : T.muted, fontWeight: esc(p.t).length > MAKS ? 700 : 400 }}>{esc(p.t).length}/{MAKS}</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                     {p.f.map((id, j) => (
-                      <div key={id} style={{ width: 76, height: 76, borderRadius: 8, position: 'relative', flexShrink: 0, background: dark ? '#2a2a2a' : '#eee' }}>
-                        <img src={img(galeri[id]?.url)} alt="" title={galeri[id]?.label} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
+                      <div key={id} draggable={!terkunci} onDragStart={(e) => mulaiSeret(e, { id, dari: i, j })} onDragEnd={() => setDropKe(null)} onDragOver={(e) => bolehDrop(e, i)} onDrop={(e) => jatuhkan(e, i, j)}
+                        style={{ width: 76, height: 76, borderRadius: 8, position: 'relative', flexShrink: 0, background: dark ? '#2a2a2a' : '#eee', cursor: terkunci ? 'default' : 'grab' }}>
+                        <img src={img(galeri[id]?.url)} alt="" title={galeri[id]?.label} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
                         {!terkunci && <>
                           <div onClick={() => ubah((x) => { x.posts[i].f.splice(j, 1); })} style={{ position: 'absolute', top: -7, right: -7, width: 24, height: 24, borderRadius: '50%', background: '#a32d2d', color: '#fff', border: `2px solid ${T.card}`, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</div>
                           {p.f.length > 1 && <div style={{ position: 'absolute', bottom: 3, left: 3, display: 'flex', gap: 3 }}>
@@ -377,6 +508,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                     ))}
                     {!terkunci && p.f.length < 10 && <button className="no-active" title="Tambah foto" onClick={() => setSheet({ jenis: 'foto', i, sel: [] })} style={{ width: 76, height: 76, borderRadius: 8, border: `2px dashed ${dark ? '#444' : '#ccc'}`, background: 'none', color: T.muted, fontSize: 24, cursor: 'pointer' }}>＋</button>}
                   </div>
+                  {!terkunci && !isMobile && <div style={{ fontSize: 11, color: dropKe === i ? '#2e7d32' : T.muted, marginTop: 6, fontWeight: dropKe === i ? 700 : 400 }}>{dropKe === i ? (proses === 'upload' ? 'Mengupload…' : 'Lepaskan untuk menambahkan ke post ini') : 'Seret file foto dari komputer, foto dari galeri, atau foto dari post lain ke sini'}</div>}
                 </div>
               );
             })}
@@ -392,7 +524,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 14 }}>
                 <button className="no-active" disabled={!!proses} style={btn('danger')} onClick={tolak}>Tolak</button>
                 <button className="no-active" disabled={!!proses || !kotor} style={{ ...btn(), opacity: kotor ? 1 : 0.6 }} onClick={() => simpan()}>{proses === 'simpan' ? 'Menyimpan…' : '💾 Simpan draft'}</button>
-                <button className="no-active" disabled={!!proses} style={btn('green')} onClick={() => setSheet({ jenis: 'post' })}>{proses === 'post' ? 'Memposting… jangan tutup' : '✅ Approve & Post ke Threads'}</button>
+                <button className="no-active" disabled={!!proses} style={btn('green')} onClick={() => setSheet({ jenis: 'post', jadwal: ed.jadwal_at ? keInputLokal(ed.jadwal_at) : '' })}>{proses === 'post' ? 'Memposting… jangan tutup' : proses === 'jadwal' ? 'Menyimpan jadwal…' : ed.status === 'terjadwal' ? '🗓 Ubah jadwal / Post sekarang' : '✅ Approve & Post / Jadwalkan'}</button>
               </div>
             )}
           </div>

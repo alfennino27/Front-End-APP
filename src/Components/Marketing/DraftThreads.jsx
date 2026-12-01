@@ -42,6 +42,30 @@ function cekPrivasi(posts, setuju, terlarang = []) {
   return flags;
 }
 
+// Mirror cek gaya & keyword server (utils/marketing/threadsGaya.js)
+const FRASA_AI = [/dimensi,\s*konstruksi,\s*kerapian/i, /punya kebutuhan furnitur/i, /ceritakan (rencana|kebutuhan|pada|ke) /i, /kami bantu (cari|bahas|diskusi|wujud)/i, /ini cerita (proses|di balik)/i, /\bmelalui (proses|tahap|pengecekan)/i, /^(tantangannya|kebutuhan utamanya|hasilnya|hasil akhirnya)\s*[:,]/im, /tidak hanya .{3,40}, tetapi juga/i, /\b(sempurna|memukau|elegan nan|menghadirkan|mewujudkan impian|solusi terbaik|tak lekang)\b/i];
+const RE_EMOJI = /\p{Extended_Pictographic}/u;
+function keywordDalam(teks, list) {
+  const t = ` ${esc(teks).toLowerCase().replace(/\s+/g, ' ')} `;
+  return list.map((b) => b.split('|').map((x) => x.trim().toLowerCase()).filter(Boolean))
+    .filter((v) => v.some((k) => new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(t)))
+    .map((v) => v[0]);
+}
+function cekGaya(posts, list) {
+  const out = [];
+  posts.forEach((p, i) => {
+    const f = FRASA_AI.find((re) => re.test(esc(p.t)));
+    if (f) out.push(`Post ${i + 1}: kalimat template/khas AI ("${(esc(p.t).match(f) || [''])[0].trim()}")`);
+    if (RE_EMOJI.test(esc(p.t))) out.push(`Post ${i + 1}: ada emoji`);
+    if (/[—–]/.test(esc(p.t))) out.push(`Post ${i + 1}: ada tanda pisah panjang (—)`);
+    if (list.length && !keywordDalam(p.t, list).length) out.push(`Post ${i + 1}: belum ada keyword`);
+  });
+  const hit = {};
+  posts.forEach((p) => keywordDalam(p.t, list).forEach((k) => { hit[k] = (hit[k] || 0) + 1; }));
+  Object.entries(hit).filter(([, n]) => n > 2).forEach(([k, n]) => out.push(`Keyword "${k}" muncul di ${n} post — terasa dipaksa, maks 2`));
+  return out;
+}
+
 export default function DraftThreads({ dark, T, onJumlah }) {
   const baseUrl = getApiBaseUrl();
   const isMobile = useIsMobile(860);
@@ -56,7 +80,8 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const [proses, setProses] = useState(null);
   const [pesan, setPesan] = useState(null);
   const [sheet, setSheet] = useState(null); // {jenis:'foto'|'post'|'invoice', ...}
-  const [dropKe, setDropKe] = useState(null); // index post yang sedang disorot saat drag
+  const [dropKe, setDropKe] = useState(null);
+  const [keywords, setKeywords] = useState([]); // index post yang sedang disorot saat drag
 
   const img = (u) => (u && u.startsWith('/') ? baseUrl + u : u);
   const btn = (jenis) => ({
@@ -80,6 +105,17 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     setLoading(false);
   }, [baseUrl]);
   useEffect(() => { muat(); }, [muat]);
+  useEffect(() => {
+    fetch(`${baseUrl}/marketing/threads-keywords`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.list) setKeywords(j.list); }).catch(() => {});
+  }, [baseUrl]);
+  async function simpanKeywords(teks) {
+    setProses('keyword');
+    try {
+      const j = await panggil('/marketing/threads-keywords', { method: 'PUT', body: JSON.stringify({ list: teks.split('\n') }) });
+      setKeywords(j.list); setSheet(null);
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
   useEffect(() => { onJumlah?.(list.filter((d) => ['baru', 'edit', 'gagal'].includes(d.status)).length); }, [list, onJumlah]);
 
   // File yang dijatuhkan di luar area post jangan membuka gambar di tab (edit yang belum disimpan hilang)
@@ -110,7 +146,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   async function simpan(diam = false) {
     setProses('simpan');
     try {
-      const d = await panggil(`/marketing/threads-draft/${ed.id}`, { method: 'PUT', body: JSON.stringify({ posts: ed.posts, setuju_customer: ed.setuju_customer, gaya: ed.gaya }) });
+      const d = await panggil(`/marketing/threads-draft/${ed.id}`, { method: 'PUT', body: JSON.stringify({ posts: ed.posts, setuju_customer: ed.setuju_customer, gaya: ed.gaya, topik: ed.topik || '' }) });
       ganti(d);
       if (!diam) setPesan({ ok: true, t: '💾 Draft tersimpan' });
       setProses(null);
@@ -261,6 +297,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
 
   const galeri = useMemo(() => Object.fromEntries((ed?.galeri || []).map((f) => [f.id, f])), [ed]);
   const flags = useMemo(() => (ed ? cekPrivasi(ed.posts, ed.setuju_customer, ed.nama_terlarang) : []), [ed]);
+  const flagsGaya = useMemo(() => (ed ? cekGaya(ed.posts, keywords) : []), [ed, keywords]);
 
   // ── Sheet bawah (pilih foto / konfirmasi post / pilih invoice) ─────────────
   const Sheet = ({ children }) => (
@@ -348,6 +385,17 @@ export default function DraftThreads({ dark, T, onJumlah }) {
           </div>
         </> });
     }
+    if (sheet.jenis === 'keyword') {
+      return Sheet({ children: <>
+          <div style={{ fontSize: 18, fontWeight: 800 }}>Keyword SEO Threads</div>
+          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', lineHeight: 1.5 }}>Satu baris = satu keyword. Varian ditulis dalam baris yang sama dipisah <b>|</b> (mis. <i>custom kursi makan | kursi makan custom</i>). AI menyisipkan minimal 1 keyword per post, post 1 wajib keyword utama, lalu dipakai sebagai topic tag.</div>
+          <textarea id="kw-threads" defaultValue={keywords.join('\n')} rows={14} style={{ width: '100%', border: T.border, borderRadius: 8, padding: 10, fontSize: 15, lineHeight: 1.6, background: T.soft, color: T.text, boxSizing: 'border-box', fontFamily: 'inherit' }} />
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+            <button className="no-active" style={btn()} onClick={() => setSheet(null)}>Batal</button>
+            <button className="no-active" disabled={proses === 'keyword'} style={btn('primary')} onClick={() => simpanKeywords(document.getElementById('kw-threads').value)}>{proses === 'keyword' ? 'Menyimpan…' : 'Simpan keyword'}</button>
+          </div>
+        </> });
+    }
     if (sheet.jenis === 'invoice') {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Buat draft dari invoice</div>
@@ -382,7 +430,10 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <button key={k} className="no-active" onClick={() => setFilter(k)} style={{ border: 'none', background: filter === k ? '#013175' : T.card, color: filter === k ? '#fff' : T.muted, padding: '7px 12px', fontSize: 12, cursor: 'pointer', fontWeight: filter === k ? 600 : 400 }}>{l} ({n(k)})</button>
             ))}
           </div>
-          <button className="no-active" style={btnSm()} onClick={() => bukaPilihInvoice('')}>＋ Buat dari invoice</button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button className="no-active" style={btnSm()} onClick={() => setSheet({ jenis: 'keyword' })}>🔑 Keyword SEO ({keywords.length})</button>
+            <button className="no-active" style={btnSm()} onClick={() => bukaPilihInvoice('')}>＋ Buat dari invoice</button>
+          </div>
         </div>
         <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>Draft dibuat otomatis saat semua item satu invoice selesai (Completed). Customer otomatis disamarkan.</div>
         {loading && !list.length ? <div style={{ textAlign: 'center', padding: 40, color: T.muted }}>Memuat…</div>
@@ -473,6 +524,13 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <div><b>Customer setuju namanya disebut</b><div style={{ fontSize: 12, color: T.muted }}>{ed.setuju_customer ? 'Nama customer boleh tampil.' : 'Mati = customer disamarkan. Harga, alamat & nomor WA tidak pernah ditampilkan.'}</div></div>
             </div>
 
+            <div style={{ ...card, padding: '10px 14px', marginBottom: 12 }}>
+              <b>Topic tag Threads</b>
+              <div style={{ fontSize: 12, color: T.muted, margin: '2px 0 6px' }}>Ditempel ke post 1 supaya algoritma Threads tahu topiknya. Isi dari keyword utama.</div>
+              <input value={ed.topik || ''} readOnly={kunci} maxLength={50} list="kw-topik" placeholder="mis. Meja Makan Marmer" onChange={(e) => { const v = e.target.value.replace(/[.&#]/g, ''); ubah((x) => { x.topik = v; }); }} style={{ width: '100%', padding: '9px 10px', borderRadius: 8, border: T.border, background: T.soft, color: T.text, fontSize: 16, boxSizing: 'border-box' }} />
+              <datalist id="kw-topik">{keywords.map((k) => { const v = k.split('|')[0].trim(); return <option key={v} value={v.replace(/\b\w/g, (c) => c.toUpperCase())} />; })}</datalist>
+            </div>
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '16px 0 10px' }}>
               <b>🧵 Utas — {ed.posts.length} post · {totalFoto} foto</b>
               {!kunci && (
@@ -514,7 +572,10 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                     )}
                   </div>
                   <textarea value={p.t} readOnly={terkunci} onChange={(e) => { const v = e.target.value; ubah((x) => { x.posts[i].t = v; }); }} rows={Math.min(9, Math.max(3, Math.ceil(esc(p.t).length / 50)))} style={ta} />
-                  <div style={{ fontSize: 11, textAlign: 'right', marginTop: 2, color: esc(p.t).length > MAKS ? '#a32d2d' : T.muted, fontWeight: esc(p.t).length > MAKS ? 700 : 400 }}>{esc(p.t).length}/{MAKS}</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, marginTop: 2 }}>
+                    {(() => { const kw = keywordDalam(p.t, keywords); return keywords.length ? <span style={{ color: kw.length ? (dark ? '#9bd16a' : '#3f6d10') : '#a36200' }}>{kw.length ? `🔑 ${kw.join(', ')}` : '🔑 belum ada keyword'}</span> : <span />; })()}
+                    <span style={{ color: esc(p.t).length > MAKS ? '#a32d2d' : T.muted, fontWeight: esc(p.t).length > MAKS ? 700 : 400 }}>{esc(p.t).length}/{MAKS}</span>
+                  </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                     {p.f.map((id, j) => (
                       <div key={id} draggable={!terkunci} onDragStart={(e) => mulaiSeret(e, { id, dari: i, j })} onDragEnd={() => setDropKe(null)} onDragOver={(e) => bolehDrop(e, i)} onDrop={(e) => jatuhkan(e, i, j)}
@@ -539,6 +600,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
 
             <div style={{ marginTop: 14 }}>
               {flags.length ? flags.map((f) => <Flag key={f}>⚠️ {f}</Flag>) : <Flag ok>🔒 Cek privasi lolos: tidak ada nama customer, harga, alamat, atau nomor telepon.</Flag>}
+              {flagsGaya.length ? flagsGaya.map((f) => <div key={f} style={{ fontSize: 12, borderRadius: 8, padding: '8px 10px', marginTop: 8, background: dark ? '#3a2a10' : '#FDF3E3', color: dark ? '#f3c77a' : '#a36200', border: `1px solid ${dark ? '#5a4520' : '#f0d9ad'}` }}>✍️ {f}</div>) : <Flag ok>✍️ Gaya & keyword oke: tiap post ada keyword, tanpa emoji & kalimat template.</Flag>}
             </div>
 
             {ed.status === 'terbit' ? (

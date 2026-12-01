@@ -18,7 +18,7 @@ import { format } from "date-fns";
 import { id } from 'date-fns/locale';
 import { Drawer, Divider, Avatar, Switch, Popover, notification } from 'antd';
 import { FaChartBar, FaCode, FaFileInvoiceDollar, FaLayerGroup, FaPaintBrush, FaPencilAlt, FaRegCalendarAlt, FaRegFileAlt, FaRegFolderOpen, FaRegIdBadge, FaRegImages } from 'react-icons/fa';
-import { BsCashCoin, BsCurrencyDollar, BsFillClipboard2DataFill, BsFillPersonVcardFill, BsPeopleFill } from 'react-icons/bs';
+import { BsCashCoin, BsCurrencyDollar, BsFillClipboard2DataFill, BsFillPersonVcardFill, BsMegaphone, BsPeopleFill } from 'react-icons/bs';
 import { LuClipboardList } from "react-icons/lu";
 import { SiWikibooks } from "react-icons/si";
 import { IoCloseSharp, IoPeople } from 'react-icons/io5';
@@ -466,6 +466,7 @@ const NavigationBar = () => {
 
   const [openGeneral, setOpenGeneral] = useState(false);
   const [openOperations, setOpenOperations] = useState(false);
+  const [openSales, setOpenSales] = useState(false);
   const [openFinance, setOpenFinance] = useState(false);
   const [openArchive, setOpenArchive] = useState(false);
   const [openManagement, setOpenManagement] = useState(false);
@@ -512,18 +513,23 @@ const NavigationBar = () => {
       ],
     },
     {
-      key: 'operations', label: 'Operations', icon: <GrWorkshop />, open: openOperations, setOpen: setOpenOperations,
+      key: 'sales', label: 'Marketing & Sales', icon: <BsMegaphone />, open: openSales, setOpen: setOpenSales,
       items: [
         menuItem('Invoice', '/invoice', 'Invoice', <FaFileInvoiceDollar />),
         menuItem('Quote', '/quote', 'Quote', <span role="img" aria-label="quote">🧾</span>),
+        menuItem('Marketing', '/marketing', 'Marketing', <span role="img" aria-label="marketing">📣</span>),
+        menuItem('CRM', '/crm', 'CRM', <BsPeopleFill />),
+      ],
+    },
+    {
+      key: 'operations', label: 'Operations', icon: <GrWorkshop />, open: openOperations, setOpen: setOpenOperations,
+      items: [
         menuItem('Projects', '/project', 'Projects', <MdDashboard />),
         menuItem('Papan Order', '/papan-order', 'Papan Order', <span role="img" aria-label="papan order">📋</span>),
         menuItem('Pengiriman', '/pengiriman', 'Pengiriman', <span role="img" aria-label="pengiriman">🚚</span>),
         menuItem('SPK', '/spk', 'SPK', <FaRegFileAlt />),
         menuItem('Category', '/category', 'Category', <SiWikibooks />),
         menuItem('Todo', '/todo', 'To-Do & QC', <LuClipboardList />),
-        menuItem('CRM', '/crm', 'CRM', <BsPeopleFill />),
-        menuItem('Marketing', '/marketing', 'Marketing', <span role="img" aria-label="marketing">📣</span>),
         menuItem('Knowledge', '/knowledge', 'Knowledge Base', <span role="img" aria-label="knowledge">🧠</span>),
       ],
     },

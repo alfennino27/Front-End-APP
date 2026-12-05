@@ -182,6 +182,7 @@ const AIChatBubble = ({ seedContext = '', greeting = '', onActivity = null } = {
           body: JSON.stringify({
             spk_id: prop.spk_id, kode_spk: prop.kode_spk, pengrajin: prop.pengrajin,
             id_piutang: prop.id_piutang, jumlah: prop.jumlah, tanggal: prop.tanggal,
+            mode: prop.mode || 'nominal', bon_ids: prop.bon_ids,
             beban_kode_akun: prop.beban?.kodeAkun,
             hutang_kode_akun: prop.hutang?.kodeAkun,
             piutang_kode_akun: prop.piutang_usaha?.kodeAkun,
@@ -705,8 +706,19 @@ const AIChatBubble = ({ seedContext = '', greeting = '', onActivity = null } = {
                               <div><b>{p.kode_spk}</b> <span style={{ opacity: 0.7 }}>({p.pengrajin})</span></div>
                               <div>Potong piutang: <b>{p.nama_piutang}</b></div>
                               <div>Nominal: <b>{formatRp(p.jumlah)}</b> &nbsp;·&nbsp; Tgl: {p.tanggal}</div>
+                              <div style={{ fontSize: 12, opacity: 0.85 }}>Dicatat: <b>{p.mode === 'per_bon' ? `per record bon (${(p.rincian_bon || []).length} pembayaran)` : `1 potongan "${p.keterangan}"`}</b></div>
+                              {p.mode === 'per_bon' && (p.rincian_bon || []).length > 0 && (
+                                <div style={{ marginTop: 4, fontSize: 12 }}>
+                                  {p.rincian_bon.map((b, k) => (
+                                    <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                                      <span>• {b.keterangan}{b.ada_foto ? '' : <span style={{ opacity: 0.6 }}> (tanpa foto)</span>}</span>
+                                      <span style={{ whiteSpace: 'nowrap' }}>{formatRp(b.nominal)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                               <div style={{ marginTop: 4, padding: '4px 8px', borderRadius: 6, background: isLight ? '#f3f8ff' : '#0a1420', fontSize: 12 }}>
-                                <div style={{ fontWeight: 600, marginBottom: 2 }}>Jurnal (2 record):</div>
+                                <div style={{ fontWeight: 600, marginBottom: 2 }}>Jurnal (2 record{p.mode === 'per_bon' ? ' per bon' : ''}):</div>
                                 <div>1. D: <b>{p.beban?.namaAkun}</b> {p.beban_auto && <span style={{ color: '#dc3545' }}>⚠ cek</span>} / K: {p.hutang?.namaAkun}</div>
                                 <div>2. D: {p.hutang?.namaAkun} / K: {p.piutang_usaha?.namaAkun}</div>
                               </div>

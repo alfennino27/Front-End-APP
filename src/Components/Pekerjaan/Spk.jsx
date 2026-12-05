@@ -82,6 +82,15 @@ const Spk = () => {
   const [deadline, setDeadline] = useState('');
 
   const [dataSPKproductFromDB, setDataSPKproductFromDB] = useState([]);
+  // Toggle tampil/sembunyi badge budget di daftar produk SPK (diingat per browser)
+  const [showBudget, setShowBudget] = useState(() => {
+    try { return localStorage.getItem('spkShowBudget') !== 'off'; } catch { return true; }
+  });
+  const toggleBudget = () => setShowBudget((v) => {
+    const nv = !v;
+    try { localStorage.setItem('spkShowBudget', nv ? 'on' : 'off'); } catch { /* abaikan */ }
+    return nv;
+  });
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentFileToUpload, setPaymentFileToUpload] = useState(null);
@@ -1691,6 +1700,17 @@ useEffect(() => {
 
                 </div>
 
+                {dataSPKproductFromDB.some((p) => Number(p.budget) > 0) && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 8px 4px' }}>
+                    <button type="button" onClick={toggleBudget}
+                      style={{ minHeight: 36, padding: '4px 14px', borderRadius: 18, fontSize: 13.5, fontWeight: 600, cursor: 'pointer',
+                        border: `1.5px solid ${showBudget ? '#7c3aed' : (globalTheme === 'light' ? '#9ca3af' : '#6b7280')}`,
+                        background: showBudget ? (globalTheme === 'light' ? '#f3e8ff' : 'rgba(124,58,237,.25)') : 'transparent',
+                        color: showBudget ? (globalTheme === 'light' ? '#6d28d9' : '#d8b4fe') : (globalTheme === 'light' ? '#374151' : '#d1d5db') }}>
+                      {showBudget ? '👁 Budget tampil — sembunyikan' : '🙈 Budget disembunyikan — tampilkan'}
+                    </button>
+                  </div>
+                )}
                 {isMobile ? (
                   <div style={{ padding: '0 8px 8px' }}>
                     {dataSPKproductFromDB.length === 0 && <div style={{ textAlign: 'center', opacity: 0.6, padding: 16 }}>Belum ada produk di SPK ini.</div>}
@@ -1706,7 +1726,7 @@ useEffect(() => {
                           <div style={{ fontSize: 13, marginTop: 4 }}>
                             {rpSPK(product.harga)} × {product.qty} = <b>{rpSPK(product.harga * product.qty)}</b>
                           </div>
-                          <BudgetBadge budget={product.budget} harga={product.harga} dariQuote={product.budgetDariQuote} />
+                          {showBudget && <BudgetBadge budget={product.budget} harga={product.harga} dariQuote={product.budgetDariQuote} />}
                           <div style={{ fontSize: 12, marginTop: 2, color: product.status === 'Completed' ? '#15803d' : undefined, opacity: product.status === 'Completed' ? 1 : 0.75 }}>
                             {product.status === 'Completed' ? '✓ Completed' : `Deadline: ${product.deadline ? new Date(product.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}`}
                           </div>
@@ -1742,7 +1762,7 @@ useEffect(() => {
                           <td className='tableStyle text-center' style={{ whiteSpace: 'pre-line' }}>{product.customer && <div style={{ fontWeight: 700, fontSize: 13.5, color: globalTheme === 'light' ? '#1d4ed8' : '#93c5fd', marginBottom: 6 }}>Customer: {product.customer}{product.kodeInvoice ? ` (${product.kodeInvoice})` : ''}</div>}<span className='fw-semibold text-muted'>{product.namaBarang}</span><hr/>{product.keterangan}</td>
                           <td className='tableStyle text-center'>
                             Rp. {Number(product.harga).toLocaleString('id-ID')}
-                            <BudgetBadge budget={product.budget} harga={product.harga} dariQuote={product.budgetDariQuote} />
+                            {showBudget && <BudgetBadge budget={product.budget} harga={product.harga} dariQuote={product.budgetDariQuote} />}
                           </td>
                           <td className='tableStyle text-center'>{product.qty}</td>
                           <td className='tableStyle text-center'>Rp. {Number(product.harga * product.qty).toLocaleString('id-ID')}</td>

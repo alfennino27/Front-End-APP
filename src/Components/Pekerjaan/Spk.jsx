@@ -1562,7 +1562,7 @@ useEffect(() => {
                           <td className='tableStyle text-center'>
                             <img style={{ width: "100px" }} src={getImageUrl(product.image)} />
                           </td>
-                          <td className='tableStyle text-center' style={{ whiteSpace: 'pre-line' }}>{product.keterangan}</td>
+                          <td className='tableStyle text-center' style={{ whiteSpace: 'pre-line' }}>{product.customer && <div style={{ fontWeight: 700, fontSize: 13.5, color: globalTheme === 'light' ? '#1d4ed8' : '#93c5fd', marginBottom: 6 }}>Customer: {product.customer}{product.kodeInvoice ? ` (${product.kodeInvoice})` : ''}</div>}{product.keterangan}</td>
                           <td className='tableStyle text-center'>Rp. {Number(product.harga).toLocaleString('id-ID')}</td>
                           <td className='tableStyle text-center'>{product.qty}</td>
                           <td className='tableStyle text-center'>Rp. {Number(product.harga * product.qty).toLocaleString('id-ID')}</td>
@@ -1701,6 +1701,7 @@ useEffect(() => {
                         </span>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontWeight: 700, fontSize: 14, overflowWrap: 'anywhere' }}>{index + 1}. {product.namaBarang || '-'}</div>
+                          {product.customer && <div style={{ fontSize: 12.5, fontWeight: 600, color: globalTheme === 'light' ? '#1d4ed8' : '#93c5fd', overflowWrap: 'anywhere' }}>Customer: {product.customer}{product.kodeInvoice ? ` (${product.kodeInvoice})` : ''}</div>}
                           {product.keterangan && <div style={{ fontSize: 12.5, opacity: 0.8, whiteSpace: 'pre-line', overflowWrap: 'anywhere', marginTop: 2 }}>{product.keterangan}</div>}
                           <div style={{ fontSize: 13, marginTop: 4 }}>
                             {rpSPK(product.harga)} × {product.qty} = <b>{rpSPK(product.harga * product.qty)}</b>
@@ -1738,7 +1739,7 @@ useEffect(() => {
                               <img alt="" style={{ width: 100, borderRadius: 10 }} src={getImageUrl(product.image)} />
                             </span>
                           </td>
-                          <td className='tableStyle text-center' style={{ whiteSpace: 'pre-line' }}><span className='fw-semibold text-muted'>{product.namaBarang}</span><hr/>{product.keterangan}</td>
+                          <td className='tableStyle text-center' style={{ whiteSpace: 'pre-line' }}>{product.customer && <div style={{ fontWeight: 700, fontSize: 13.5, color: globalTheme === 'light' ? '#1d4ed8' : '#93c5fd', marginBottom: 6 }}>Customer: {product.customer}{product.kodeInvoice ? ` (${product.kodeInvoice})` : ''}</div>}<span className='fw-semibold text-muted'>{product.namaBarang}</span><hr/>{product.keterangan}</td>
                           <td className='tableStyle text-center'>
                             Rp. {Number(product.harga).toLocaleString('id-ID')}
                             <BudgetBadge budget={product.budget} harga={product.harga} dariQuote={product.budgetDariQuote} />

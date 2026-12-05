@@ -2383,7 +2383,7 @@ useEffect(() => {
                 defaultValue={hargaEdit}
                 onChange={useCallback(debounce((value) => setHargaEdit(value), 300), [])}
               />
-              {budgetEdit > 0 && (
+              {showBudget && budgetEdit > 0 && (
                 <div className="mt-1" style={{ fontSize: 13, color: budgetWarna.teks }}>
                   Budget / unit: <b>Rp. {budgetEdit.toLocaleString('id-ID')}</b>
                 </div>

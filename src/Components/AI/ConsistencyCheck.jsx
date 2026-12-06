@@ -5,8 +5,8 @@ import React, { useState } from 'react';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 
 const ConsistencyCheck = ({ projectId, itemName }) => {
   const baseUrl = getApiBaseUrl();

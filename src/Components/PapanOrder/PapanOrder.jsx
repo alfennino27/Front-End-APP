@@ -64,7 +64,8 @@ const waktuWIB = (iso) => {
 };
 const namaCat = (cat) => (cat === 'BarangJadi' ? 'Umum' : labelKategori(cat));
 const baru = (iso) => !!iso && Date.now() - new Date(iso).getTime() < 48 * 3600 * 1000;
-const aiHeaders = () => ({ 'Content-Type': 'application/json', 'X-KLF-Key': import.meta.env.VITE_KLF_AI_KEY || '' });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const aiHeaders = () => ({ 'Content-Type': 'application/json' });
 
 const PapanOrder = () => {
   const navigate = useNavigate();

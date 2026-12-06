@@ -7,8 +7,8 @@ import { BsShieldCheck, BsShieldExclamation, BsArrowClockwise } from 'react-icon
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 const SEV_COLOR = { tinggi: '#dc3545', sedang: '#e0a800', rendah: '#6c757d' };
 
 const AuditBadge = ({ invoiceId }) => {

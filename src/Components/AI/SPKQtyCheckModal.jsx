@@ -11,7 +11,6 @@ import { Modal, Button } from 'react-bootstrap';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user')) || {}; } catch { return {}; } };
 
 const SPKQtyCheckModal = ({ show, idSPK, onClose, onProceed }) => {
@@ -51,7 +50,7 @@ const SPKQtyCheckModal = ({ show, idSPK, onClose, onProceed }) => {
       const u = getUser();
       const res = await fetch(`${baseUrl}/ai/project/${g.idProduct}/category/${g.category}/spk-precheck/answer`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(aiKey ? { 'X-KLF-Key': aiKey } : {}) },
+        headers: { 'Content-Type': 'application/json', /* token ERP otomatis (Utils/authToken.js) */ },
         body: JSON.stringify({ kind: g.kind === 'gambar' ? 'gambar' : 'qty', topic: g.topic, problem: g.problem, verdict: 'correct', answer: note, user_uid: u.uid || null, user_name: u.name || u.displayName || 'User' }),
       });
       patch(i, { status: res.ok ? 'saved' : 'error' });

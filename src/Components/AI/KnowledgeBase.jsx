@@ -5,8 +5,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 
 const TYPES = ['sop', 'correction', 'consistency_rule', 'flag_rule', 'example', 'common_mistake', 'learned'];
 const TYPE_LABEL = { sop: 'SOP', correction: 'Koreksi', consistency_rule: 'Aturan Konsistensi', flag_rule: 'Aturan Flag', example: 'Contoh', common_mistake: 'Kesalahan Umum', learned: 'Auto-Learning' };

@@ -10,8 +10,8 @@ import { Modal, Button } from 'react-bootstrap';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 const getUser = () => { try { return JSON.parse(localStorage.getItem('user')) || {}; } catch { return {}; } };
 
 const SPKPrecheckModal = ({ show, projectId, category, onClose, onProceed }) => {

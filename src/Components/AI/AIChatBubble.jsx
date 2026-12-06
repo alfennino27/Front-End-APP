@@ -1,7 +1,7 @@
 // Components/AI/AIChatBubble.jsx
 // Bubble asisten AI mengambang di halaman Operations -> Project (/project).
 // Asisten UMUM: tanya apa saja soal order berjalan (progress, deadline, To Do, yang perlu dikerjakan,
-// cari lintas order, detail item). Plus "cek konsistensi <item>". Diproteksi shared secret X-KLF-Key.
+// cari lintas order, detail item). Plus "cek konsistensi <item>". Diproteksi token sesi ERP (uid diambil server dari token).
 // Catatan: upload chat WA dilakukan lewat panel invoice (OrderAssistant), bukan dari bubble.
 import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -10,8 +10,8 @@ import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 import { BsChatDotsFill, BsXLg, BsSend, BsArrowsAngleExpand, BsArrowsAngleContract, BsPaperclip, BsCameraFill } from 'react-icons/bs';
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 const getUid = () => { try { return JSON.parse(localStorage.getItem('user'))?.uid || null; } catch { return null; } };
 // Bubble hanya untuk user ber-akses menu "KLF AI" (aturan sama dengan server: aiPermissions.checkAccess).
 const punyaAksesAI = (list) => Array.isArray(list) && list.some((a) => a.uid === getUid() && a.menu === 'KLF AI' && (a.value === true || a.value === 'true'));

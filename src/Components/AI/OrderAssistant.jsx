@@ -15,8 +15,8 @@ const ORDER_LABELS = {
 };
 const ITEM_LABELS = { dimensions: 'Dimensi', material: 'Material', color_finish: 'Warna/Finishing', quantity: 'Qty' };
 
-const aiKey = import.meta.env.VITE_KLF_AI_KEY || '';
-const authHeaders = (extra = {}) => ({ ...(aiKey ? { 'X-KLF-Key': aiKey } : {}), ...extra });
+// Auth: token sesi ERP diselipkan otomatis (Utils/authToken.js) — X-KLF-Key sudah pensiun.
+const authHeaders = (extra = {}) => ({ ...extra });
 
 const OrderAssistant = ({ invoiceId, kodeInvoice, projects = [], invoice = {} }) => {
   const baseUrl = getApiBaseUrl();

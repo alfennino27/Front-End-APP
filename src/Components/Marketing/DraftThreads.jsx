@@ -2,7 +2,7 @@
 // edit (teks, foto, urutan) → approve → langsung terbit di Threads.
 // Backend: KLF-Server-main/routes/marketing/marketing.js (+ utils/marketing/threadsDraft.js,
 // threadsPublish.js). Customer disamarkan kecuali toggle "customer setuju".
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import useIsMobile from '../../Utils/useIsMobile';
 
@@ -81,6 +81,8 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const [pesan, setPesan] = useState(null);
   const [sheet, setSheet] = useState(null); // {jenis:'foto'|'post'|'invoice', ...}
   const [dropKe, setDropKe] = useState(null);
+  const [lihat, setLihat] = useState(null); // lightbox: {list:[{url,label}], idx}
+  const sentuhX = useRef(null);
   const [keywords, setKeywords] = useState([]); // index post yang sedang disorot saat drag
 
   const img = (u) => (u && u.startsWith('/') ? baseUrl + u : u);
@@ -311,6 +313,43 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const Flag = ({ children, ok }) => (
     <div style={{ fontSize: 12, borderRadius: 8, padding: '8px 10px', marginTop: 8, background: ok ? (dark ? '#16291a' : '#edf7ee') : (dark ? '#2a1717' : '#fdeeee'), color: ok ? (dark ? '#9bd16a' : '#2e6b23') : (dark ? '#f19a9a' : '#a32d2d'), border: `1px solid ${ok ? (dark ? '#2a5a2a' : '#c9e5c4') : (dark ? '#5a2a2a' : '#f3c1c1')}`, wordBreak: 'break-word' }}>{children}</div>
   );
+
+  // ── Lightbox: klik thumbnail → lihat foto besar (◀ ▶ / swipe / Esc) ─────────
+  const bukaLihat = (list, idx) => { const l = list.filter((f) => f && f.url); if (l.length) setLihat({ list: l, idx: Math.max(0, Math.min(idx, l.length - 1)) }); };
+  const geserLihat = (d) => setLihat((x) => (x ? { ...x, idx: (x.idx + d + x.list.length) % x.list.length } : x));
+  useEffect(() => {
+    if (!lihat) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setLihat(null);
+      else if (e.key === 'ArrowLeft') geserLihat(-1);
+      else if (e.key === 'ArrowRight') geserLihat(1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [!!lihat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const renderLihat = () => {
+    if (!lihat) return null;
+    const f = lihat.list[lihat.idx];
+    const banyak = lihat.list.length > 1;
+    const navBtn = { position: 'absolute', top: '50%', transform: 'translateY(-50%)', width: 48, height: 48, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.18)', color: '#fff', fontSize: 22, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' };
+    return (
+      <div onClick={() => setLihat(null)}
+        onTouchStart={(e) => { sentuhX.current = e.touches[0].clientX; }}
+        onTouchEnd={(e) => { const x0 = sentuhX.current; sentuhX.current = null; if (x0 == null || !banyak) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) geserLihat(dx < 0 ? 1 : -1); }}
+        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.9)', zIndex: 2100, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '56px 8px 16px' : '56px 72px 24px' }}>
+        <div style={{ position: 'absolute', top: 10, left: 14, right: 64, color: '#fff', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {banyak && <b style={{ marginRight: 8 }}>{lihat.idx + 1}/{lihat.list.length}</b>}{f.label || ''}
+        </div>
+        <button className="no-active" title="Tutup" onClick={() => setLihat(null)} style={{ position: 'absolute', top: 6, right: 10, width: 44, height: 44, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.18)', color: '#fff', fontSize: 22, cursor: 'pointer' }}>✕</button>
+        <img src={img(f.url)} alt={f.label || ''} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 6, userSelect: 'none' }} />
+        {banyak && <>
+          <button className="no-active" title="Sebelumnya" onClick={(e) => { e.stopPropagation(); geserLihat(-1); }} style={{ ...navBtn, left: isMobile ? 6 : 14 }}>◀</button>
+          <button className="no-active" title="Berikutnya" onClick={(e) => { e.stopPropagation(); geserLihat(1); }} style={{ ...navBtn, right: isMobile ? 6 : 14 }}>▶</button>
+        </>}
+        <a href={img(f.url)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', bottom: 10, right: 14, color: '#ddd', fontSize: 12 }}>Buka ukuran asli ↗</a>
+      </div>
+    );
+  };
 
   const renderSheet = () => {
     if (!sheet) return null;
@@ -550,7 +589,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                   {ed.galeri.map((f) => (
                     <div key={f.id} draggable onDragStart={(e) => mulaiSeret(e, { id: f.id, dari: null })} onDragEnd={() => setDropKe(null)} title={`${f.sumber || ''} · ${f.label || ''}`}
                       style={{ width: 64, height: 64, borderRadius: 6, overflow: 'hidden', cursor: 'grab', flexShrink: 0, position: 'relative', background: dark ? '#2a2a2a' : '#eee', outline: ed.posts.some((p) => p.f.includes(f.id)) ? '2px solid #2e7d32' : 'none', outlineOffset: -2 }}>
-                      <img src={img(f.url)} alt="" loading="lazy" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={img(f.url)} alt="" loading="lazy" draggable={false} onClick={() => bukaLihat(ed.galeri, ed.galeri.indexOf(f))} style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }} />
                     </div>
                   ))}
                 </div>
@@ -580,7 +619,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                     {p.f.map((id, j) => (
                       <div key={id} draggable={!terkunci} onDragStart={(e) => mulaiSeret(e, { id, dari: i, j })} onDragEnd={() => setDropKe(null)} onDragOver={(e) => bolehDrop(e, i)} onDrop={(e) => jatuhkan(e, i, j)}
                         style={{ width: 76, height: 76, borderRadius: 8, position: 'relative', flexShrink: 0, background: dark ? '#2a2a2a' : '#eee', cursor: terkunci ? 'default' : 'grab' }}>
-                        <img src={img(galeri[id]?.url)} alt="" title={galeri[id]?.label} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8 }} />
+                        <img src={img(galeri[id]?.url)} alt="" title={galeri[id]?.label} draggable={false} onClick={() => bukaLihat(p.f.map((x) => galeri[x]), j)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 8, cursor: 'zoom-in' }} />
                         {!terkunci && <>
                           <div onClick={() => ubah((x) => { x.posts[i].f.splice(j, 1); })} style={{ position: 'absolute', top: -7, right: -7, width: 24, height: 24, borderRadius: '50%', background: '#a32d2d', color: '#fff', border: `2px solid ${T.card}`, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>×</div>
                           {p.f.length > 1 && <div style={{ position: 'absolute', bottom: 3, left: 3, display: 'flex', gap: 3 }}>
@@ -631,7 +670,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                     <div style={{ fontSize: 14, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordWrap: 'break-word', marginTop: 2 }}>{p.t}</div>
                     {p.f.length > 0 && (
                       <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginTop: 8 }}>
-                        {p.f.map((id) => <img key={id} src={img(galeri[id]?.url)} alt="" style={{ width: p.f.length === 1 ? '100%' : 150, height: p.f.length === 1 ? 'auto' : 190, maxHeight: 360, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} />)}
+                        {p.f.map((id, j) => <img key={id} src={img(galeri[id]?.url)} alt="" onClick={() => bukaLihat(p.f.map((x) => galeri[x]), j)} style={{ cursor: 'zoom-in', width: p.f.length === 1 ? '100%' : 150, height: p.f.length === 1 ? 'auto' : 190, maxHeight: 360, objectFit: 'cover', borderRadius: 10, flexShrink: 0 }} />)}
                       </div>
                     )}
                     <div style={{ color: '#555', fontSize: 16, marginTop: 8, letterSpacing: 10 }}>♡ 💬 🔁 ➤</div>
@@ -643,6 +682,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
         )}
       </div>
       {renderSheet()}
+      {renderLihat()}
     </>
   );
 }

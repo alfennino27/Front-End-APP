@@ -83,6 +83,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const [dropKe, setDropKe] = useState(null);
   const [lihat, setLihat] = useState(null); // lightbox: {list:[{url,label}], idx}
   const sentuhX = useRef(null);
+  const [progres, setProgres] = useState(null); // {selesai,total,label} saat memposting (dari server)
   const [keywords, setKeywords] = useState([]); // index post yang sedang disorot saat drag
 
   const img = (u) => (u && u.startsWith('/') ? baseUrl + u : u);
@@ -174,8 +175,35 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       setKotor(false); setBukaId(null); setEd(null); muat();
     } catch (e) { setPesan({ ok: false, t: e.message }); }
   }
+  // Pantau progres posting dari server tiap 1,5 dtk (juga kalau draft dibuka saat masih memposting,
+  // mis. posting terjadwal / halaman di-refresh) → progress bar di bawah tombol.
+  const edId = ed?.id;
+  // 'memposting' > 10 menit = macet (server juga mengizinkan posting ulang) → jangan kunci tombol
+  const postServer = ed?.status === 'memposting' && Date.now() - Date.parse(ed.posting_mulai || 0) < 10 * 60 * 1000;
+  const sedangPost = proses === 'post' || postServer;
+  useEffect(() => {
+    if (!edId || !sedangPost) { setProgres(null); return undefined; }
+    let hidup = true;
+    const cek = async () => {
+      try {
+        const r = await fetch(`${baseUrl}/marketing/threads-draft/${edId}/progres`);
+        const j = await r.json();
+        if (!hidup || !r.ok) return;
+        if (j.status === 'memposting' && j.posting_progres) setProgres(j.posting_progres);
+        else if (proses !== 'post' && j.status !== 'memposting') {
+          // posting oleh server (jadwal) selesai → muat ulang draft
+          const l = await panggil('/marketing/threads-draft'); setList(l);
+          const x = l.find((y) => y.id === edId); if (x && hidup) setEd(JSON.parse(JSON.stringify(x)));
+        }
+      } catch { /* abaikan, coba lagi */ }
+    };
+    cek();
+    const t = setInterval(cek, 1500);
+    return () => { hidup = false; clearInterval(t); };
+  }, [edId, sedangPost, proses, baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function posting(abaikan) {
-    setSheet(null); setProses('post'); setPesan(null);
+    setSheet(null); setProses('post'); setPesan(null); setProgres(null);
     try {
       if (kotor) await simpan(true);
       const d = await panggil(`/marketing/threads-draft/${ed.id}/post`, { method: 'POST', body: JSON.stringify({ abaikan_peringatan: abaikan }) });
@@ -648,9 +676,24 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 14 }}>
                 <button className="no-active" disabled={!!proses} style={btn('danger')} onClick={tolak}>Tolak</button>
                 <button className="no-active" disabled={!!proses || !kotor} style={{ ...btn(), opacity: kotor ? 1 : 0.6 }} onClick={() => simpan()}>{proses === 'simpan' ? 'Menyimpan…' : '💾 Simpan draft'}</button>
-                <button className="no-active" disabled={!!proses} style={btn('green')} onClick={() => setSheet({ jenis: 'post', jadwal: ed.jadwal_at ? keInputLokal(ed.jadwal_at) : '' })}>{proses === 'post' ? 'Memposting… jangan tutup' : proses === 'jadwal' ? 'Menyimpan jadwal…' : ed.status === 'terjadwal' ? '🗓 Ubah jadwal / Post sekarang' : '✅ Approve & Post / Jadwalkan'}</button>
+                <button className="no-active" disabled={!!proses || postServer} style={btn('green')} onClick={() => setSheet({ jenis: 'post', jadwal: ed.jadwal_at ? keInputLokal(ed.jadwal_at) : '' })}>{sedangPost ? 'Memposting… jangan tutup' : proses === 'jadwal' ? 'Menyimpan jadwal…' : ed.status === 'terjadwal' ? '🗓 Ubah jadwal / Post sekarang' : '✅ Approve & Post / Jadwalkan'}</button>
               </div>
             )}
+            {sedangPost && ed.status !== 'terbit' && (() => {
+              const pct = progres?.total ? Math.round((progres.selesai / progres.total) * 100) : 0;
+              return (
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: T.muted, marginBottom: 5 }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{progres?.label || (proses === 'post' && kotor ? 'Menyimpan draft…' : 'Menyiapkan…')}</span>
+                    <b style={{ color: T.text }}>{pct}%</b>
+                  </div>
+                  <div style={{ height: 10, borderRadius: 5, background: dark ? '#2a2a2a' : '#e8e8e8', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.max(pct, 3)}%`, height: '100%', borderRadius: 5, background: '#2e7d32', transition: 'width .6s ease' }} />
+                  </div>
+                  <div style={{ fontSize: 11, color: T.muted, marginTop: 5 }}>Threads butuh ±5 detik per foto. Jangan tutup halaman ini sampai selesai.</div>
+                </div>
+              );
+            })()}
           </div>
         )}
 

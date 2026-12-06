@@ -35,6 +35,7 @@ import noImageAvailable from '../../assets/images/noImageAvailable.png';
 import glbLogoImg from '../../assets/images/glbLogo.webp';
 import { bukaTab } from '../../Utils/bukaTab';
 import { mintaRefreshNotif } from '../../Utils/notifRefresh';
+import { getToken } from '../../Utils/authToken';
 
 const { Option } = Select;
 
@@ -1024,6 +1025,9 @@ const DetailPekerjaan = () => {
   const postXhr = (url, formData, onProgress) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
+    // XHR tidak lewat pembungkus fetch global (Utils/authToken.js) → token sesi ERP dipasang manual.
+    const tokenErp = getToken();
+    if (tokenErp) xhr.setRequestHeader('Authorization', `Bearer ${tokenErp}`);
     if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr) : reject(new Error(`HTTP ${xhr.status}`)));
     xhr.onerror = () => reject(new Error('Koneksi terputus'));

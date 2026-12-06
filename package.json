@@ -26,6 +26,7 @@
     "chartjs-plugin-datalabels": "^2.2.0",
     "date-fns": "^3.6.0",
     "dayjs": "^1.11.13",
+    "dompurify": "^3.2.4",
     "firebase": "^10.11.0",
     "firebase-auth": "^0.1.2",
     "framer-motion": "^12.23.24",

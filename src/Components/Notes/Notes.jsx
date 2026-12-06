@@ -6,6 +6,7 @@ import '../Pekerjaan/pekerjaan.css';
 import './Notes.css';
 import { useTheme } from '../../ThemeContext';
 import ReactQuill from 'react-quill';
+import DOMPurify from 'dompurify';
 import '../../../node_modules/react-quill/dist/quill.snow.css';
 
 // Quill secara default merapikan whitespace saat paste, jadi indentasi (tab / spasi
@@ -200,7 +201,7 @@ const Notes = () => {
             padding: '5px 0px',
             color: globalTheme === 'light' ? 'black' : 'white',
           }}
-          dangerouslySetInnerHTML={{ __html: item.detail }} // Render HTML dari item.detail
+          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(item.detail || '') }} // HTML Quill, disaring dulu (cegah XSS)
         />
       ),
     }));

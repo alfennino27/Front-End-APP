@@ -1947,16 +1947,18 @@ const DetailPekerjaan = () => {
     // dipakai Hermes saat menulis tag dari WhatsApp (utils/tagNotify.js).
     // Nama terpanjang didahulukan: "@P. Dhe" jangan keburu match "@P".
     const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Escape dulu: teks komentar bisa datang dari WhatsApp/AI — jangan pernah dijalankan sebagai HTML.
+    const escapeHtml = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const mentionNames = dataUserFromDB
       .map((u) => u.name)
       .filter(Boolean)
       .sort((a, b) => b.length - a.length)
-      .map((n) => `@${escapeRx(n)}`);
+      .map((n) => `@${escapeRx(escapeHtml(n))}`); // dicocokkan ke teks yang sudah di-escape
     if (!mentionNames.length) mentionNames.push("@(?!)"); // tak pernah match, hindari regex kosong
     const regex = new RegExp(`(${mentionNames.join("|")})`, "g");
 
     // Ganti teks mention dengan span berwarna biru
-    const processedText = text.replace(regex, (match) => `<span style="color: blue;">${match}</span>`);
+    const processedText = escapeHtml(text).replace(regex, (match) => `<span style="color: blue;">${match}</span>`);
 
     return (
       <p

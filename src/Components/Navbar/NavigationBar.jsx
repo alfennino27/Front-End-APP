@@ -214,7 +214,14 @@ const NavigationBar = () => {
 
   useEffect(() => {
     fetchNotifikasi();
-    const interval = setInterval(fetchNotifikasi, 30000);
+    // Tab tersembunyi: cukup tiap 2 menit (popup browser untuk mention tetap jalan),
+    // tab aktif: tiap 30 detik. Dulu 30 detik terus → ±98 rb request/minggu dari tab di belakang.
+    let terakhir = Date.now();
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'hidden' && Date.now() - terakhir < 120000) return;
+      terakhir = Date.now();
+      fetchNotifikasi();
+    }, 30000);
     const onVisible = () => { if (document.visibilityState === 'visible') fetchNotifikasi(); };
     window.addEventListener(NOTIF_REFRESH_EVENT, fetchNotifikasi);
     document.addEventListener('visibilitychange', onVisible);
@@ -250,8 +257,11 @@ const NavigationBar = () => {
 
   useEffect(() => {
     fetchAlurKerjaNotif();
-    const interval = setInterval(fetchAlurKerjaNotif, 30000);
-    return () => clearInterval(interval);
+    // Tidak perlu polling saat tab tersembunyi (tanpa popup); segarkan begitu tab aktif lagi.
+    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') fetchAlurKerjaNotif(); }, 30000);
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchAlurKerjaNotif(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
   const showNotification = async () => {

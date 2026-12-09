@@ -1,3 +1,4 @@
+import { hargaSpkPerUnit } from '../../Utils/hppSpk';
 import { Col, Row, Modal, Button, Container, Tab, Nav } from 'react-bootstrap';
 import { labelKategori } from '../../Utils/kategori';
 import { hitungHPPProduct, hitungHPPKategori, ambilSpkTenagaIds } from '../../Utils/invoiceFinancial';
@@ -2324,9 +2325,8 @@ const Invoice = () => {
                       {dataProductFromDB.map((product, index) => {
                         const categories = ["Besi", "Kayu", "Jok", "Rotan", "Finishing", "Marmer", "Kaca", "Fiber", "Veneer"];
                         const sel = categories.map((cat) => {
-                          const spk = dataSPKproductFromDB
-                            .filter(item => item.idProduct === product.id && item.category === cat)
-                            .reduce((t, i) => t + Number(i.harga), 0);
+                          const spk = hargaSpkPerUnit(dataSPKproductFromDB
+                            .filter(item => item.idProduct === product.id && item.category === cat), product.Qty);
                           const est = Number(product[`estimasi${cat}`] || 0);
                           const nRincian = ((product.estimasiRincian || {})[cat] || []).length;
                           return { cat, value: spk || est, isEstimasi: !spk && est > 0, hasSpk: spk > 0, nRincian };
@@ -2400,9 +2400,8 @@ const Invoice = () => {
 
                         const spkTotals = {};
                         categories.forEach(cat => {
-                          spkTotals[cat] = dataSPKproductFromDB
-                            .filter(item => item.idProduct === product.id && item.category === cat)
-                            .reduce((s, i) => s + Number(i.harga), 0);
+                          spkTotals[cat] = hargaSpkPerUnit(dataSPKproductFromDB
+                            .filter(item => item.idProduct === product.id && item.category === cat), product.Qty);
                         });
 
                         const effectiveValues = {};

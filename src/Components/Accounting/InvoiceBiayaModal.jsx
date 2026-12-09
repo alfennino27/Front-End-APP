@@ -1,3 +1,4 @@
+import { hargaSpkPerUnit } from '../../Utils/hppSpk';
 import React, { useMemo, useState, useEffect } from 'react';
 import { labelKategori } from '../../Utils/kategori';
 import { Modal } from 'react-bootstrap';
@@ -72,7 +73,7 @@ const InvoiceBiayaModal = ({
 
   const infoKategori = (p, cat) => {
     const rows = spkRows.filter((s) => s.idProduct === p.id && s.category === cat);
-    const spkTotal = rows.reduce((sum, s) => sum + (Number(s.harga) || 0), 0);
+    const spkTotal = hargaSpkPerUnit(rows, p.Qty);
     const estimasi = Number(p[`estimasi${cat}`] || 0);
     const dipakai = hitungHPPKategori(p, spkRows, cat, spkTenagaIds);
     // Kategori dianggap "dipakai" project ini kalau ada jejak apa pun di datanya.

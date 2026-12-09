@@ -1,3 +1,4 @@
+import { hargaSpkPerUnit } from '../../Utils/hppSpk';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { labelKategori } from '../../Utils/kategori';
 import { Col, Container, Modal, Button, Dropdown, Toast } from 'react-bootstrap';
@@ -1529,9 +1530,10 @@ const DetailPekerjaan = () => {
     harga: Number(s.harga) || 0,
   });
 
-  const spkCategoryTotal = spkProductList
-    .filter((s) => s.category === category)
-    .reduce((sum, s) => sum + (Number(s.harga) || 0), 0);
+  const spkCategoryTotal = hargaSpkPerUnit(
+    spkProductList.filter((s) => s.category === category),
+    dataProjectFromDB[0]?.Qty
+  );
   const estimasiCategory = Number(dataProjectFromDB[0]?.[`estimasi${category}`] || 0);
   const usingSpkValue = spkCategoryTotal > 0;
   const fmtBiaya = (n) => (n > 0 ? `Rp ${n.toLocaleString('id-ID')}` : '-');

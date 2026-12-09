@@ -1,3 +1,4 @@
+import { hargaSpkPerUnit } from './hppSpk';
 // Perhitungan finansial invoice — SATU sumber kebenaran untuk frontend.
 // Mirror dari KLF-Server-main/utils/crmSync.js (computeInvoiceFinancials).
 // Kalau formula di sini berubah, ubah juga di crmSync.js supaya CRM konsisten.
@@ -25,7 +26,7 @@ export const HPP_CATEGORIES = [
  */
 export const hitungHPPKategori = (product, spkProducts, cat, spkTenagaIds) => {
   const rows = spkProducts.filter((s) => s.idProduct === product.id && s.category === cat);
-  const spkTotal = rows.reduce((sum, s) => sum + (Number(s.harga) || 0), 0);
+  const spkTotal = hargaSpkPerUnit(rows, product.Qty);
   const estimasi = Number(product[`estimasi${cat}`] || 0);
 
   if (spkTotal <= 0) return estimasi;
@@ -47,7 +48,7 @@ export const hitungBengkelDiGP = (products, spkProducts, spkTenagaIds) => {
     const qty = Number(p.Qty) || 0;
     BENGKEL_KATEGORI.forEach((cat) => {
       const rows = spkProducts.filter((s) => s.idProduct === p.id && s.category === cat);
-      const spkTotal = rows.reduce((sum, s) => sum + (Number(s.harga) || 0), 0);
+      const spkTotal = hargaSpkPerUnit(rows, p.Qty);
       const sendiri = spkTotal <= 0 || (spkTenagaIds && rows.some((r) => spkTenagaIds.has(r.idSPK)));
       if (sendiri) hasil[cat] += hitungHPPKategori(p, spkProducts, cat, spkTenagaIds) * qty;
     });

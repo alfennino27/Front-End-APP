@@ -1,3 +1,4 @@
+import { hargaSpkPerUnit } from './hppSpk';
 // Rincian "Selisih bengkel" (Finishing / Jok) di Laba Rugi — dipakai popup
 // SelisihBengkelModal. Angka totalnya SAMA PERSIS dengan baris di tabel
 // "HPP di Luar Invoice" (Utils/labaRugiReport.js → hitungHppLuarInvoice):
@@ -50,7 +51,7 @@ export const rincianSelisihBengkel = (kategori, bulanList, data) => {
     if (!pakaiKategori(p, kategori, rows)) return;
     const qty = angka(p.Qty);
     const invoice = invoiceById.get(p.idInvoice);
-    const spkTotal = rows.reduce((sum, s) => sum + angka(s.harga), 0);
+    const spkTotal = hargaSpkPerUnit(rows, p.Qty);
     const tenaga = rows.some((r) => spkTenagaIds.has(r.idSPK));
     const pengrajin = [...new Set(rows.map((r) => spkById.get(r.idSPK)?.pengrajin).filter(Boolean))].join(', ');
 

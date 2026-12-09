@@ -199,7 +199,7 @@ const Dashboard = () => {
           {mobile ? (
             <>
               {(data?.hutang_spk?.detail || []).map((r) => (
-                <KartuBaris key={r.id} judul={r.pengrajin || '-'} keterangan={r.code || '-'} utama={rupiah(r.sisa)}
+                <KartuBaris key={r.id} judul={r.pengrajin || '-'} keterangan={<Link to={`/spk/${r.id}`} target="_blank" rel="noopener noreferrer">{r.code || '-'}</Link>} utama={rupiah(r.sisa)}
                   kolom={[['Total', rupiah(r.total)], ['Dibayar', rupiah(r.dibayar)]]} />
               ))}
               {!data?.hutang_spk?.detail?.length && <div className="text-center">Semua SPK sudah lunas.</div>}
@@ -212,7 +212,7 @@ const Dashboard = () => {
             <tbody>
               {(data?.hutang_spk?.detail || []).map((r) => (
                 <tr key={r.id}>
-                  <td>{r.code || '-'}</td>
+                  <td><Link to={`/spk/${r.id}`} target="_blank" rel="noopener noreferrer">{r.code || '-'}</Link></td>
                   <td>{r.pengrajin || '-'}</td>
                   <td className="text-end">{rupiah(r.total)}</td>
                   <td className="text-end">{rupiah(r.dibayar)}</td>

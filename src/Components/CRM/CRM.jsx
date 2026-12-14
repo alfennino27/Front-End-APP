@@ -8,6 +8,7 @@ import RingkasanIklan from './RingkasanIklan';
 import LeadMasuk from './LeadMasuk';
 import PerubahanMeta from './PerubahanMeta';
 import AnalitikIklan from './AnalitikIklan';
+import RiwayatChatWA from './RiwayatChatWA';
 
 const STAGES = [
   { key: 'leads',     label: 'Leads Baru',     color: '#378ADD', bg: '#EAF3FB' },
@@ -950,6 +951,7 @@ export default function CRM() {
                 ['Dibuat', fmtDate(detailLead.created_at)]
               ].map(([label,val],i)=><tr key={i}><td style={{color:muted,paddingBottom:6,width:110}}>{label}</td><td style={{color:text,fontWeight:500,paddingBottom:6}}>{val}</td></tr>)}
             </tbody></table>
+            {detailLead.wa&&<RiwayatChatWA baseUrl={baseUrl} wa={detailLead.wa} dark={dark} text={text} muted={muted}/>}
             {detailLead.notes&&<div style={{background:dark?'#1a1a2e':'#f8f9fa',borderRadius:8,padding:'10px 12px',marginBottom:12,fontSize:13,color:text}}>{detailLead.notes}</div>}
             <div style={{marginBottom:16}}>
               <div style={{fontSize:12,color:muted,fontWeight:600,marginBottom:8}}>Timeline</div>

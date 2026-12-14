@@ -57,6 +57,8 @@ const ONGKIR_OPTIONS = [
 
 const rupiah = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 const numParse = (v) => Number(String(v ?? '').replace(/[^\d-]/g, '')) || 0;
+// Total pengeluaran lain per unit = Σ nominal semua baris.
+const lainTotal = (it) => (it.lainRows || []).reduce((a, r) => a + numParse(r.nominal), 0);
 // Format input angka jadi ada titik pemisah ribuan saat diketik (mis. "1.100.000"),
 // supaya harga/DP/costing tidak rawan typo. Simpan sebagai string berformat di
 // state; numParse() di atas sudah strip titik saat baca nilai aslinya.
@@ -109,8 +111,9 @@ const emptyItem = () => ({
   qty: 1,
   costing: CATEGORIES.reduce((a, c) => ({ ...a, [c]: '' }), {}),
   costingRincian: {}, // { [cat]: [{nama, qty, harga}] } — sub costing; total cat = Σ qty×harga
-  lainNominal: '',  // pengeluaran lain per unit (perkiraan internal, mis. coating PPF)
-  lainKet: '',
+  // pengeluaran lain per unit (perkiraan internal, mis. coating PPF) — bisa banyak baris;
+  // total per unit = Σ nominal (disimpan juga sebagai lainNominal/lainKet untuk kompatibilitas)
+  lainRows: [{ nominal: '', ket: '' }],
   costingOpen: false,
 });
 
@@ -426,7 +429,7 @@ const Quote = () => {
     const harga = numParse(it.harga);
     const qty = numParse(it.qty);
     const hppKategoriUnit = CATEGORIES.reduce((a, c) => a + numParse(it.costing[c]), 0);
-    const lainUnit = numParse(it.lainNominal);
+    const lainUnit = lainTotal(it);
     const hppUnit = hppKategoriUnit + lainUnit;
     const hppTotal = hppUnit * qty;
     const sale = harga * qty;
@@ -543,8 +546,10 @@ const Quote = () => {
             qty: it.qty || 1,
             costing: CATEGORIES.reduce((a, c) => ({ ...a, [c]: formatRibuan(it.costing && it.costing[c]) }), {}),
             costingRincian: it.costingRincian || {},
-            lainNominal: formatRibuan(it.lainNominal),
-            lainKet: it.lainKet || '',
+            // quote lama: satu baris dari lainNominal/lainKet
+            lainRows: (Array.isArray(it.lainRincian) && it.lainRincian.length)
+              ? it.lainRincian.map((r) => ({ nominal: formatRibuan(r.nominal), ket: r.ket || '' }))
+              : [{ nominal: formatRibuan(it.lainNominal), ket: it.lainKet || '' }],
             costingOpen: false,
           })),
           poAttachments: (q.poAttachments || []).map((a) => ({ url: a.url, name: a.name, type: a.type, uploadedAt: a.uploadedAt })),
@@ -660,6 +665,18 @@ const Quote = () => {
     if (files.length) { e.preventDefault(); e.stopPropagation(); addPoFiles(files); }
   };
 
+  // baris pengeluaran lain yang terisi → lainRincian; lainNominal/lainKet = ringkasan (dipakai sync invoice lama)
+  const lainPayload = (it) => {
+    const lainRincian = (it.lainRows || [])
+      .map((r) => ({ nominal: numParse(r.nominal), ket: (r.ket || '').trim() }))
+      .filter((r) => r.nominal || r.ket);
+    return {
+      lainRincian,
+      lainNominal: lainRincian.reduce((a, r) => a + r.nominal, 0),
+      lainKet: lainRincian.map((r) => r.ket).filter(Boolean).join(', '),
+    };
+  };
+
   const buildFormData = () => {
     const fd = new FormData();
     const itemsPayload = form.items.map((it, idx) => {
@@ -667,7 +684,7 @@ const Quote = () => {
       it.images.filter((im) => im.file).forEach((im) => fd.append(`item_${idx}_image`, im.file));
       const costing = {};
       CATEGORIES.forEach((c) => { costing[c] = numParse(it.costing[c]); });
-      return { pid: it.pid || null, kategori: it.kategori || '', judul: it.judul || '', images: existingUrls, details: it.details, harga: numParse(it.harga), qty: numParse(it.qty), costing, costingRincian: it.costingRincian || {}, lainNominal: numParse(it.lainNominal), lainKet: (it.lainKet || '').trim() };
+      return { pid: it.pid || null, kategori: it.kategori || '', judul: it.judul || '', images: existingUrls, details: it.details, harga: numParse(it.harga), qty: numParse(it.qty), costing, costingRincian: it.costingRincian || {}, ...lainPayload(it) };
     });
     fd.append('items', JSON.stringify(itemsPayload));
     fd.append('poAttachments', JSON.stringify(form.poAttachments.filter((a) => a.url).map(({ url, name, type, uploadedAt }) => ({ url, name, type, uploadedAt }))));
@@ -1361,11 +1378,28 @@ const Quote = () => {
                 {/* pengeluaran lain per unit: perkiraan internal (tidak masuk estimasi Projects / laporan keuangan) */}
                 <div className="klf-fld" style={{ gridColumn: '1 / -1' }}>
                   <span style={{ color: sub, fontSize: 12 }}>Pengeluaran lain / unit <span style={{ fontWeight: 400 }}>— perkiraan (mis. coating PPF, ongkir ke tukang)</span></span>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <input inputMode="numeric" placeholder="0" style={{ ...inputStyle, flex: '1 1 120px' }} value={it.lainNominal}
-                      onChange={(e) => updateItem(idx, { lainNominal: formatRibuan(e.target.value) })} />
-                    <input placeholder="Keterangan" style={{ ...inputStyle, flex: '2 1 200px' }} value={it.lainKet}
-                      onChange={(e) => updateItem(idx, { lainKet: e.target.value })} />
+                  {(it.lainRows || []).map((r, ri) => {
+                    const setRow = (patch) => updateItem(idx, { lainRows: it.lainRows.map((x, j) => (j === ri ? { ...x, ...patch } : x)) });
+                    return (
+                      <div key={ri} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input inputMode="numeric" placeholder="0" style={{ ...inputStyle, flex: '1 1 110px', minWidth: 0 }} value={r.nominal}
+                          onChange={(e) => setRow({ nominal: formatRibuan(e.target.value) })} />
+                        <input placeholder="Keterangan" style={{ ...inputStyle, flex: '2 1 160px', minWidth: 0 }} value={r.ket}
+                          onChange={(e) => setRow({ ket: e.target.value })} />
+                        <button type="button" title="Hapus baris"
+                          onClick={() => updateItem(idx, { lainRows: it.lainRows.length > 1 ? it.lainRows.filter((_, j) => j !== ri) : [{ nominal: '', ket: '' }] })}
+                          style={{ flex: '0 0 auto', width: 42, height: 42, borderRadius: 8, border: `1px solid ${border}`, background: 'transparent', color: '#c0392b', fontSize: 18, cursor: 'pointer' }}>×</button>
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={() => updateItem(idx, { lainRows: [...(it.lainRows || []), { nominal: '', ket: '' }] })}
+                      style={{ minHeight: 40, padding: '6px 14px', borderRadius: 8, border: '1px dashed #2563eb', background: 'transparent', color: '#2563eb', fontWeight: 600, cursor: 'pointer' }}>
+                      + Tambah pengeluaran
+                    </button>
+                    {(it.lainRows || []).length > 1 && (
+                      <span style={{ fontSize: 12, color: sub }}>Total lain / unit: <b style={{ color: text }}>{rupiah(lainTotal(it))}</b></span>
+                    )}
                   </div>
                 </div>
               </div>

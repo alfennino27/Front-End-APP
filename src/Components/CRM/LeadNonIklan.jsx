@@ -138,6 +138,7 @@ export default function LeadNonIklan({ baseUrl, dark, text, muted, cardBg, borde
                 <span>💬 {c.jml_masuk}</span>
                 <span>terakhir {fmtTgl(c.last_at)}</span>
               </div>
+              {c.tertangani && !c.konfirmasi && <div style={{ fontSize: 12, fontWeight: 600, color: '#7F77DD' }}>🧾 Sudah ditangani di ERP · {c.tertangani.jenis}{c.tertangani.kode ? ` · ${c.tertangani.kode}` : ''}</div>}
               {c.konfirmasi?.keputusan === 'serius' && c.lead_id && <div style={{ fontSize: 12, fontWeight: 600, color: '#2e7d32' }}>📇 Sudah di Pipeline</div>}
               <TombolKonfirmasi c={c} />
             </div>

@@ -677,9 +677,10 @@ const Quote = () => {
     };
   };
 
-  const buildFormData = () => {
+  const buildFormData = (src) => {
+    const fm = src || form;   // src: form terbaru (autosave popup costing, sebelum state ter-update)
     const fd = new FormData();
-    const itemsPayload = form.items.map((it, idx) => {
+    const itemsPayload = fm.items.map((it, idx) => {
       const existingUrls = it.images.filter((im) => im.url).map((im) => im.url);
       it.images.filter((im) => im.file).forEach((im) => fd.append(`item_${idx}_image`, im.file));
       const costing = {};
@@ -687,39 +688,41 @@ const Quote = () => {
       return { pid: it.pid || null, kategori: it.kategori || '', judul: it.judul || '', images: existingUrls, details: it.details, harga: numParse(it.harga), qty: numParse(it.qty), costing, costingRincian: it.costingRincian || {}, ...lainPayload(it) };
     });
     fd.append('items', JSON.stringify(itemsPayload));
-    fd.append('poAttachments', JSON.stringify(form.poAttachments.filter((a) => a.url).map(({ url, name, type, uploadedAt }) => ({ url, name, type, uploadedAt }))));
-    form.poAttachments.filter((a) => a.file).forEach((a) => fd.append('po_file', a.file, a.name));
-    fd.append('paymentRows', JSON.stringify(form.paymentRows.filter((p) => p.label || p.amount).map((p) => ({ label: p.label, amount: numParse(p.amount), paid: !!p.paid }))));
-    fd.append('kodeInvoice', form.kodeInvoice);
-    fd.append('docLabel', form.docLabel);
-    fd.append('kodeCust', form.kodeCust);
-    fd.append('customer', form.customer);
-    fd.append('customerAddress', form.customerAddress);
-    fd.append('customerEmail', form.customerEmail);
-    fd.append('customerWA', form.customerWA);
-    fd.append('tanggal', form.tanggal);
-    fd.append('deadline', form.deadline);
-    fd.append('targetKirim', form.targetKirim || '');
-    fd.append('discount', numParse(form.discount));
-    fd.append('estimasiOngkir', numParse(form.estimasiOngkir));
+    fd.append('poAttachments', JSON.stringify(fm.poAttachments.filter((a) => a.url).map(({ url, name, type, uploadedAt }) => ({ url, name, type, uploadedAt }))));
+    fm.poAttachments.filter((a) => a.file).forEach((a) => fd.append('po_file', a.file, a.name));
+    fd.append('paymentRows', JSON.stringify(fm.paymentRows.filter((p) => p.label || p.amount).map((p) => ({ label: p.label, amount: numParse(p.amount), paid: !!p.paid }))));
+    fd.append('kodeInvoice', fm.kodeInvoice);
+    fd.append('docLabel', fm.docLabel);
+    fd.append('kodeCust', fm.kodeCust);
+    fd.append('customer', fm.customer);
+    fd.append('customerAddress', fm.customerAddress);
+    fd.append('customerEmail', fm.customerEmail);
+    fd.append('customerWA', fm.customerWA);
+    fd.append('tanggal', fm.tanggal);
+    fd.append('deadline', fm.deadline);
+    fd.append('targetKirim', fm.targetKirim || '');
+    fd.append('discount', numParse(fm.discount));
+    fd.append('estimasiOngkir', numParse(fm.estimasiOngkir));
     // grandTotal dihitung otomatis di backend (subtotal − discount − DP)
-    fd.append('hideTotals', form.hideTotals);
-    fd.append('termsTemplateId', form.termsTemplateId || '');
-    fd.append('ongkirNote', form.ongkirNote);
-    fd.append('catatanPenerimaan', form.catatanPenerimaan || '');
-    fd.append('tampilCatatanPenerimaan', !!form.tampilCatatanPenerimaan);
-    fd.append('campaignId', form.campaignId);
-    fd.append('leadMonth', form.leadMonth || '');
-    fd.append('isRepeatOrder', form.isRepeatOrder);
-    fd.append('repeatRefCampaignId', form.repeatRefCampaignId || '');
-    if (form.tnc) fd.append('tnc', JSON.stringify(form.tnc));
+    fd.append('hideTotals', fm.hideTotals);
+    fd.append('termsTemplateId', fm.termsTemplateId || '');
+    fd.append('ongkirNote', fm.ongkirNote);
+    fd.append('catatanPenerimaan', fm.catatanPenerimaan || '');
+    fd.append('tampilCatatanPenerimaan', !!fm.tampilCatatanPenerimaan);
+    fd.append('campaignId', fm.campaignId);
+    fd.append('leadMonth', fm.leadMonth || '');
+    fd.append('isRepeatOrder', fm.isRepeatOrder);
+    fd.append('repeatRefCampaignId', fm.repeatRefCampaignId || '');
+    if (fm.tnc) fd.append('tnc', JSON.stringify(fm.tnc));
     return fd;
   };
 
-  const saveQuote = async ({ thenPdf } = {}) => {
+  const saveQuote = async ({ thenPdf, src, hanyaCosting } = {}) => {
     setSaving(true);
     try {
-      const fd = buildFormData();
+      const fd = buildFormData(src);
+      // autosave dari popup costing: backend tidak menaikkan rev kalau isi yang dilihat customer tak berubah
+      if (hanyaCosting) fd.append('hanyaCosting', 'true');
       const url = form.id ? `${baseUrl}/quotation/update/${form.id}` : `${baseUrl}/quotation/create`;
       const method = form.id ? 'PUT' : 'POST';
       const res = await fetch(url, { method, body: fd });
@@ -1415,8 +1418,15 @@ const Quote = () => {
                 const cat = rincianSheet.cat;
                 const cr = { ...(it.costingRincian || {}) };
                 if (rincian.length) cr[cat] = rincian; else delete cr[cat];
-                updateItem(idx, { costing: { ...it.costing, [cat]: formatRibuan(total) }, costingRincian: cr });
+                const patch = { costing: { ...it.costing, [cat]: formatRibuan(total) }, costingRincian: cr };
+                updateItem(idx, patch);
                 setRincianSheet(null);
+                // Quote sudah DEAL: budget = estimasi di Invoice/Projects. Popup "Simpan"
+                // langsung disimpan & disinkron (sama seperti popup di Invoice) — dulu cuma
+                // mengubah form, sehingga estimasi Invoice tetap nilai lama kalau lupa klik Simpan.
+                if (form.id && form.invoiceId) {
+                  saveQuote({ hanyaCosting: true, src: { ...form, items: form.items.map((x, i) => (i === idx ? { ...x, ...patch } : x)) } });
+                }
               }}
             />
           </div>

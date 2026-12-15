@@ -555,6 +555,7 @@ const NavigationBar = () => {
       key: 'archive', label: 'Archive', icon: <BiArchive />, open: openArchive, setOpen: setOpenArchive,
       items: [
         menuItem('Hasil Produksi', '/hasil-produksi', 'Hasil Produksi', <FaRegFolderOpen />),
+        menuItem('Etalase', '/etalase', 'Etalase Landing Page', <FaRegImages />),
         { ...menuItem('Desain Produk', '/desain', 'Desain Produk', <FaPaintBrush />), badge: desainBadge },
         menuItem('Products', '/products', 'Products', <MdChair />),
         menuItem('Price List', '/pricelist', 'Riwayat HPP Produksi', <ImPriceTags />),

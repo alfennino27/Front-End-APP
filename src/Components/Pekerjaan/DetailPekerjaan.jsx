@@ -24,6 +24,7 @@ import { TabPengerjaan, RingkasanBagian, DetailBagian } from './PengerjaanTab';
 import ImageUploadZone from './ImageUploadZone';
 import SkpLink from './SkpLink';
 import LinkProductCard from './LinkProductCard';
+import EtalaseCard from './EtalaseCard';
 import { format } from "date-fns";
 import { id } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
@@ -235,6 +236,7 @@ const DetailPekerjaan = () => {
 
   const [canSeeTelepon, setCanSeeTelepon] = useState(false);
   const [canLinkProduct, setCanLinkProduct] = useState(false); // akses hubungkan project ↔ produk website
+  const [canEtalase, setCanEtalase] = useState(false); // akses tandai etalase landing page (User Management → Etalase)
   const [canAlurKerja, setCanAlurKerja] = useState(false); // akses centang Alur Kerja QC (→ QC Pass / Servis)
   useEffect(() => {
     if (!user?.uid) return;
@@ -246,6 +248,7 @@ const DetailPekerjaan = () => {
         // owner (super admin) selalu boleh; user lain via User Management → "Link Project ke Produk Website"
         const superAdmin = ['fYpdHwXRDLhj5XGxM5FZIAvxp9E2', 'w4M5JJjgGQeHFbS2nkyoCfUBE532'].includes(user.uid);
         setCanLinkProduct(superAdmin || data.some(a => a.uid === user.uid && a.menu === 'Link Produk' && a.value === true));
+        setCanEtalase(superAdmin || data.some(a => a.uid === user.uid && a.menu === 'Etalase' && (a.value === true || a.value === 'true')));
         // Alur Kerja QC: user lain via User Management → "QC Alur Kerja" (dulu hardcode uid → staf QC baru tidak bisa QC Pass).
         setCanAlurKerja(data.some(a => a.uid === user.uid && a.menu === 'QC Alur Kerja' && a.value === true));
       })
@@ -2207,6 +2210,9 @@ const DetailPekerjaan = () => {
             <LinkProductCard key={slug} projectId={slug} linkProducts={dataProjectFromDB[0]?.linkProducts} linkProduct={dataProjectFromDB[0]?.linkProduct} canEdit={canLinkProduct} theme={globalTheme}
               kategori={dataProjectFromDB[0]?.KategoriProduk || storageFolder} />
           )}
+
+          {/* Etalase landing page per segmen B2B (Cafe & Resto, Hotel & Villa, Kantor, Rumahan) */}
+          {slug && canEtalase && <EtalaseCard key={`etalase-${slug}`} projectId={slug} theme={globalTheme} />}
 
           <div onClick={handleShowInformationModal}>
             <div className='mt-4 d-flex align-items-center' style={{ gap: '8px' }}>

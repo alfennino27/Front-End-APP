@@ -47,6 +47,7 @@ const GROUPS = [
   {
     key: 'katalog', label: 'Katalog & Produk', icon: '🪑', items: [
       { key: 'Hasil Produksi', label: 'Hasil Produksi → Katalog' },
+      { key: 'Etalase', label: 'Etalase Landing Page', desc: 'Tandai item proyek untuk landing page (Cafe & Resto, Hotel & Villa, Kantor, Rumahan) + upload foto' },
       { key: 'Products', label: 'Products' },
       { key: 'Desain Produk', label: 'Desain Produk', desc: 'Lihat & upload desain / foto katalog' },
       { key: 'Price List', label: 'Riwayat HPP Produksi' },

@@ -432,7 +432,11 @@ export default function CRM() {
   // Pipeline & revenue: filter by tanggal_deal (tanggal invoice dibuat)
   const muatJmlKandidat = useCallback(() => {
     const bln = filterBulan || new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
-    fetch(`${baseUrl}/crm/lead-masuk?tab=kandidat&bulan=${bln}`).then(r => r.json()).then(d => setJmlKandidat(Array.isArray(d) ? d.length : 0)).catch(() => {});
+    // Badge tab = kandidat chat iklan (bulan ini) + kandidat chat bukan iklan
+    Promise.all([
+      fetch(`${baseUrl}/crm/lead-masuk?tab=kandidat&bulan=${bln}`).then(r => r.json()).then(d => (Array.isArray(d) ? d.length : 0)).catch(() => 0),
+      fetch(`${baseUrl}/crm/lead-organik/jumlah`).then(r => r.json()).then(d => d?.kandidat || 0).catch(() => 0),
+    ]).then(([a, b]) => setJmlKandidat(a + b));
   }, [baseUrl, filterBulan]);
   useEffect(() => { muatJmlKandidat(); }, [muatJmlKandidat]);
   useEffect(() => {

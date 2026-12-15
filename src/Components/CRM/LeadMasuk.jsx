@@ -4,6 +4,7 @@
 // Backend: KLF-Server routes/crm/leadMasuk.js, utils/leadPipeline.js.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
+import LeadNonIklan from './LeadNonIklan';
 
 const LABEL = {
   serius: { t: 'Serius', c: '#2e7d32', bg: '#E3F3E1' },
@@ -47,6 +48,12 @@ const fmtTgl = (d) => (d ? new Date(d).toLocaleString('id-ID', { day: 'numeric',
 const uidSaya = () => { try { return JSON.parse(localStorage.getItem('user'))?.uid || null; } catch { return null; } };
 
 export default function LeadMasuk({ baseUrl, bulan, dark, text, muted, cardBg, border, onBerubah }) {
+  const [mode, setMode] = useState('iklan'); // 'iklan' | 'non' (chat bukan dari iklan, utils/leadOrganik.js)
+  const [jmlNon, setJmlNon] = useState(0);
+  const muatJmlNon = useCallback(() => {
+    fetch(`${baseUrl}/crm/lead-organik/jumlah`).then((r) => r.json()).then((d) => setJmlNon(d?.kandidat || 0)).catch(() => {});
+  }, [baseUrl]);
+  useEffect(() => { muatJmlNon(); }, [muatJmlNon]);
   const [tab, setTab] = useState('kandidat');
   const [segmen, setSegmen] = useState('');
   const [cari, setCari] = useState('');
@@ -168,8 +175,30 @@ export default function LeadMasuk({ baseUrl, bulan, dark, text, muted, cardBg, b
 
   const totalPurchase = tab === 'purchase' ? list.reduce((a, c) => a + (Number(c.deal?.deal_value) || 0), 0) : 0;
 
+  // Toggle sumber chat — tombol besar, ramah HP
+  const toggleMode = (
+    <div style={{ display: 'flex', background: dark ? '#2a2a3a' : '#eef1f6', borderRadius: 12, padding: 4, marginBottom: 12, gap: 4 }}>
+      {[['iklan', '📣 Iklan', 0], ['non', '💬 Bukan iklan', jmlNon]].map(([k, l, n]) => (
+        <button key={k} className="no-active" onClick={() => setMode(k)}
+          style={{ flex: 1, border: 'none', borderRadius: 9, padding: '10px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer', background: mode === k ? '#013175' : 'transparent', color: mode === k ? '#fff' : text }}>
+          {l}{n > 0 && <span style={{ marginLeft: 6, background: '#e53935', color: '#fff', borderRadius: 10, padding: '1px 7px', fontSize: 11 }}>{n}</span>}
+        </button>
+      ))}
+    </div>
+  );
+  if (mode === 'non') {
+    return (
+      <div>
+        {toggleMode}
+        <LeadNonIklan baseUrl={baseUrl} dark={dark} text={text} muted={muted} cardBg={cardBg} border={border}
+          onBerubah={() => { muatJmlNon(); onBerubah && onBerubah(); }} />
+      </div>
+    );
+  }
+
   return (
     <div>
+      {toggleMode}
       <div style={{ fontSize: 12, color: muted, marginBottom: 10 }}>
         Chat dari iklan WhatsApp · {bulanAktif}. AI menilai otomatis; Anda cukup konfirmasi yang <b>Serius</b> — itu yang diajarkan ke Meta.
       </div>

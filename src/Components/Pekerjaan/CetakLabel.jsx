@@ -31,6 +31,16 @@ const Renggang = ({ teks }) => (
 const CetakLabel = () => {
   const [labels, setLabels] = useState([]);
   const [ready, setReady] = useState(false);
+  // Di layar HP label 190 mm (±718 px) lebih lebar dari layar → diperkecil pas lebar layar.
+  // Hanya untuk tampilan layar; cetak tetap ukuran asli (zoom dibatalkan di @media print).
+  const hitungZoom = () => Math.min(1, (window.innerWidth - 16) / 718);
+  const [zoom, setZoom] = useState(hitungZoom);
+
+  useEffect(() => {
+    const onResize = () => setZoom(hitungZoom());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const storedLabels = localStorage.getItem('cetakLabel') ?? sessionStorage.getItem('cetakLabel');
@@ -81,6 +91,7 @@ const CetakLabel = () => {
         html, body { background: #fff !important; margin: 0; }
 
         .kl-wrap { padding: 8mm 0; display: flex; flex-direction: column; align-items: center; gap: 4mm; }
+        @media screen { .kl-wrap { zoom: var(--kl-zoom, 1); } }
         /* font-family: inherit menetralkan aturan global App.css "* { Poppins }";
            harus di atas aturan .kl-* lain (spesifisitas sama, urutan menentukan). */
         .kl-wrap * { box-sizing: border-box; font-family: inherit; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -134,13 +145,15 @@ const CetakLabel = () => {
         @media print {
           /* Block (bukan flex) supaya pemotongan halaman stabil. 3 label per halaman:
              3 × 89 mm + 2 × 4 mm = 275 mm ≤ 281 mm area cetak. */
-          .kl-wrap { padding: 0; display: block; }
-          .kl-label { margin: 0 auto 4mm; }
+          .kl-wrap { padding: 0; display: block; zoom: 1; }
+          /* max-width 100%: kalau printer/HP memberi margin lebih besar dari @page,
+             label menyempit (sisi kanan fleksibel) alih-alih terpotong. */
+          .kl-label { margin: 0 auto 4mm; max-width: 100%; }
           .kl-label:nth-child(3n) { margin-bottom: 0; break-after: page; page-break-after: always; }
           .kl-label:last-child { break-after: auto; page-break-after: auto; }
         }
       `}</style>
-      <div className="kl-wrap">
+      <div className="kl-wrap" style={{ '--kl-zoom': zoom }}>
         {labels.flatMap((item, index) => {
           // Jumlah lembar yang dicetak = Jumlah Print (bebas). Fallback ke
           // quantity untuk label lama yang belum punya field jumlahPrint.

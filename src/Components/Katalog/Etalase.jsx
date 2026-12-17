@@ -5,7 +5,7 @@ import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 import { getImageUrl } from '../../Utils/image';
 import useIsMobile from '../../Utils/useIsMobile';
-import { heicToJpegAll } from '../../Utils/heic';
+import ImageUploadZone from '../Pekerjaan/ImageUploadZone';
 import EtalaseCard, { DAFTAR_ETALASE, ChipEtalase } from '../Pekerjaan/EtalaseCard';
 
 /**
@@ -259,7 +259,8 @@ const UploadFoto = ({ open, onClose, etalaseAwal, baseUrl, isMobile, onDone }) =
   return (
     <Drawer open={open} onClose={onClose} placement={isMobile ? 'bottom' : 'right'} height={isMobile ? '90%' : undefined}
       width={isMobile ? undefined : 440} title="Tambah foto etalase">
-      <input type="file" accept="image/*,.heic,.heif" multiple onChange={async (e) => setFiles(await heicToJpegAll([...e.target.files]))} style={{ marginBottom: 10 }} />
+      {/* drag & drop / paste / kamera — komponen sama dengan upload foto lain di ERP */}
+      <ImageUploadZone images={files} onChange={setFiles} max={30} />
       <div style={{ fontSize: 12, color: '#667085', marginBottom: 10 }}>{files.length ? `${files.length} foto dipilih — digabung jadi satu kartu proyek` : 'Foto asli apa adanya, bisa beberapa sekaligus.'}</div>
       <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Etalase</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>

@@ -38,6 +38,22 @@ const Etalase = () => {
   const [edit, setEdit] = useState(null); // id project di drawer
   const [upload, setUpload] = useState(false);
   const [cari, setCari] = useState('');
+  const [bukaGrup, setBukaGrup] = useState(null); // key grup foto tambahan di drawer
+
+  // Foto tambahan dikelompokkan per sekali upload (field `grup`), sama seperti
+  // di landing page: satu grup = satu kartu proyek.
+  const grupFoto = useMemo(() => {
+    const m = new Map();
+    foto.forEach((f) => {
+      const key = f.grup ? `g:${f.grup}` : `f:${f.id}`;
+      if (!m.has(key)) m.set(key, { key, judul: f.judul, kota: f.kota, qty: f.qty, keterangan: f.keterangan, tags: f.tags, foto: [] });
+      const g = m.get(key);
+      g.foto.push(f);
+      ['judul', 'kota', 'qty', 'keterangan'].forEach((k) => { if (!g[k] && f[k]) g[k] = f[k]; });
+    });
+    return [...m.values()];
+  }, [foto]);
+  const grupAktif = grupFoto.find((g) => g.key === bukaGrup);
 
   useEffect(() => {
     fetch(`${baseUrl}/etalase/daftar`).then((r) => r.json()).then((d) => setAkses(!!d.akses)).catch(() => setAkses(false));
@@ -82,6 +98,13 @@ const Etalase = () => {
   const hapusFoto = async (id) => {
     const r = await fetch(`${baseUrl}/etalase/foto/${id}`, { method: 'DELETE' });
     if (r.ok) { message.success('Foto dihapus'); setFoto((f) => f.filter((x) => x.id !== id)); } else message.error('Gagal menghapus');
+  };
+
+  const hapusGrup = async (g) => {
+    const hasil = await Promise.all(g.foto.map((f) => fetch(`${baseUrl}/etalase/foto/${f.id}`, { method: 'DELETE' }).then((r) => r.ok)));
+    const ok = g.foto.filter((_, i) => hasil[i]).map((f) => f.id);
+    setFoto((fs) => fs.filter((x) => !ok.includes(x.id)));
+    if (ok.length === g.foto.length) { message.success('Proyek dihapus dari etalase'); setBukaGrup(null); } else message.error('Sebagian foto gagal dihapus');
   };
 
   if (akses === false) {
@@ -166,22 +189,32 @@ const Etalase = () => {
 
           {isEtalase && (
             <>
-              <h6 style={{ marginTop: 24 }}>Foto tambahan ({foto.length})</h6>
-              <div style={{ fontSize: 12, color: th.muted, marginBottom: 8 }}>Foto di luar ERP (lokasi cafe, foto lama). Foto dengan nama grup sama digabung jadi satu kartu proyek.</div>
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
-                {foto.map((f) => (
-                  <div key={f.id} style={{ background: th.card, border: `1px solid ${th.border}`, borderRadius: 10, overflow: 'hidden' }}>
-                    <Image src={getImageUrl(f.thumb)} preview={{ src: getImageUrl(f.imageUrl) }} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover' }} />
-                    <div style={{ padding: 8, fontSize: 12 }}>
-                      <div style={{ fontWeight: 600 }}>{f.judul || '(tanpa judul)'}</div>
-                      <div style={{ color: th.muted }}>{[f.qty ? `${f.qty} pcs` : '', f.kota, f.grup ? `grup: ${f.grup}` : ''].filter(Boolean).join(' · ')}</div>
-                      <Popconfirm title="Hapus foto ini dari etalase?" okText="Hapus" cancelText="Batal" onConfirm={() => hapusFoto(f.id)}>
-                        <button type="button" className="btn btn-sm btn-outline-danger mt-1">Hapus</button>
-                      </Popconfirm>
+              <h6 style={{ marginTop: 24 }}>Foto tambahan ({grupFoto.length} proyek · {foto.length} foto)</h6>
+              <div style={{ fontSize: 12, color: th.muted, marginBottom: 8 }}>Foto di luar ERP (lokasi cafe, foto lama). Satu kali upload = satu kartu proyek.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 10 }}>
+                {grupFoto.map((g) => (
+                  <div key={g.key} onClick={() => setBukaGrup(g.key)}
+                    style={{ display: 'flex', gap: 10, padding: 10, borderRadius: 12, cursor: 'pointer', background: th.card, border: `2px solid ${th.border}` }}>
+                    <div style={{ width: 72, height: 72, borderRadius: 8, overflow: 'hidden', background: dark ? '#2a2a3c' : '#eef0f3', flexShrink: 0 }}
+                      onClick={(e) => e.stopPropagation()}>
+                      <Image.PreviewGroup items={g.foto.map((f) => getImageUrl(f.imageUrl))}>
+                        <Image src={getImageUrl(g.foto[0].thumb)} width={72} height={72} style={{ objectFit: 'cover' }} preview={{ src: getImageUrl(g.foto[0].imageUrl) }} />
+                      </Image.PreviewGroup>
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.3 }}>{g.judul || '(tanpa judul)'}</div>
+                      {g.keterangan && <div style={{ fontSize: 12, color: th.muted }}>{g.keterangan}</div>}
+                      <div style={{ fontSize: 12, marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {g.qty ? <b>{g.qty} pcs</b> : null}
+                        <span style={{ color: th.muted }}>{g.foto.length} foto</span>
+                        {g.kota && <span style={{ color: th.muted }}>📍 {g.kota}</span>}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#023175', marginTop: 4, fontWeight: 600 }}>Upload manual · {(g.tags || []).join(' · ')}</div>
                     </div>
                   </div>
                 ))}
               </div>
+              {!grupFoto.length && <div style={{ color: th.muted }}>Belum ada foto tambahan.</div>}
             </>
           )}
         </>
@@ -214,6 +247,34 @@ const Etalase = () => {
           <>
             <EtalaseCard key={edit} projectId={edit} theme={globalTheme} />
             <Link to={`/project/${edit}`} className="btn btn-outline-secondary mt-3" style={{ width: '100%', minHeight: 44 }}>Buka halaman project ↗</Link>
+          </>
+        )}
+      </Drawer>
+
+      {/* Isi satu grup foto tambahan: lihat semua foto, hapus per foto / semua */}
+      <Drawer open={!!grupAktif} onClose={() => setBukaGrup(null)} placement={isMobile ? 'bottom' : 'right'}
+        height={isMobile ? '85%' : undefined} width={isMobile ? undefined : 480} title={grupAktif?.judul || 'Foto tambahan'}>
+        {grupAktif && (
+          <>
+            <div style={{ fontSize: 13, color: '#667085', marginBottom: 10 }}>
+              {[grupAktif.qty ? `${grupAktif.qty} pcs` : '', grupAktif.kota, grupAktif.keterangan, `${grupAktif.foto.length} foto`].filter(Boolean).join(' · ')}
+            </div>
+            <Image.PreviewGroup>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {grupAktif.foto.map((f) => (
+                  <div key={f.id} style={{ position: 'relative' }}>
+                    <Image src={getImageUrl(f.thumb)} preview={{ src: getImageUrl(f.imageUrl) }} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
+                    <Popconfirm title="Hapus foto ini?" okText="Hapus" cancelText="Batal" onConfirm={() => hapusFoto(f.id)}>
+                      <button type="button" aria-label="Hapus foto"
+                        style={{ position: 'absolute', top: 4, right: 4, width: 30, height: 30, borderRadius: 15, border: 'none', background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: 16, lineHeight: 1 }}>×</button>
+                    </Popconfirm>
+                  </div>
+                ))}
+              </div>
+            </Image.PreviewGroup>
+            <Popconfirm title={`Hapus semua ${grupAktif.foto.length} foto proyek ini dari etalase?`} okText="Hapus semua" cancelText="Batal" onConfirm={() => hapusGrup(grupAktif)}>
+              <button type="button" className="btn btn-outline-danger mt-3" style={{ width: '100%', minHeight: 44 }}>Hapus proyek ini</button>
+            </Popconfirm>
           </>
         )}
       </Drawer>

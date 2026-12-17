@@ -83,8 +83,9 @@ export default function CRM() {
     } catch(e) { console.error(e); }
   }, [baseUrl]);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
+  const fetchAll = useCallback(async (senyap) => {
+    // senyap=true: muat ulang tanpa spinner, supaya tab/filter anak (mis. Lead Masuk) tidak ter-reset
+    if (senyap !== true) setLoading(true);
     try {
       const [lr, cr] = await Promise.all([fetch(baseUrl+'/crm/leads/get'), fetch(baseUrl+'/crm/campaigns/get')]);
       const [ld, cd] = await Promise.all([lr.json(), cr.json()]);
@@ -624,7 +625,7 @@ export default function CRM() {
           </div>}
         </>}
 
-        {activeTab==='leadmasuk'&&<LeadMasuk baseUrl={baseUrl} bulan={filterBulan} dark={dark} text={text} muted={muted} cardBg={cardBg} border={border} onBerubah={()=>{muatJmlKandidat();fetchAll();}}/>}
+        {activeTab==='leadmasuk'&&<LeadMasuk baseUrl={baseUrl} bulan={filterBulan} dark={dark} text={text} muted={muted} cardBg={cardBg} border={border} onBerubah={()=>{muatJmlKandidat();fetchAll(true);}}/>}
 
         {activeTab==='campaigns'&&<div>
           <RingkasanIklan baseUrl={baseUrl} bulan={filterBulan} dark={dark} text={text} muted={muted} cardBg={cardBg} border={border}/>

@@ -618,7 +618,10 @@ export default function CRM() {
                 <div key={lead.id} style={{background:cardBg,border:'1px solid #ffd5d5',borderRadius:8,padding:'8px 12px',opacity:0.8}}>
                   <div style={{fontWeight:600,color:'#a32d2d',fontSize:13}}>{lead.nama}</div>
                   <div style={{fontSize:11,color:muted,marginTop:2}}>Lost {fmtDate(lead.stage_dates?.lost)}</div>
-                  <button onClick={()=>handleRestoreLead(lead)} style={{marginTop:6,border:'1px solid #ccc',background:'none',borderRadius:4,padding:'2px 8px',fontSize:11,cursor:'pointer',color:muted}}>Restore</button>
+                  <div style={{display:"flex",gap:6,marginTop:6,flexWrap:"wrap"}}>
+                  <button onClick={()=>handleRestoreLead(lead)} style={{border:'1px solid #ccc',background:'none',borderRadius:4,padding:'2px 8px',fontSize:11,cursor:'pointer',color:muted}}>Restore</button>
+                    {lead.wa&&<RiwayatChatWA kecil baseUrl={baseUrl} wa={lead.wa} dark={dark} text={text} muted={muted}/>}
+                  </div>
                 </div>
               ))}
             </div>

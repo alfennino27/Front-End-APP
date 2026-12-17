@@ -2,12 +2,14 @@
 // Data: GET /crm/lead-masuk/:wa/chat (sama dengan tab Lead Masuk) — WAMessages dari webhook Dualhook.
 import React, { useEffect, useRef, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
+import { createPortal } from 'react-dom';
 
 const fmtTgl = (d) => (d ? new Date(d).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-');
 // "+62 858-8038-5666" / "0858..." → "6285880385666" (format WAConversations.wa)
 const normalWa = (wa) => { const d = String(wa || '').replace(/\D/g, ''); return d.startsWith('0') ? '62' + d.slice(1) : d; };
 
-export default function RiwayatChatWA({ baseUrl, wa, dark, text, muted }) {
+// kecil: tombol ringkas (kartu Lost di Pipeline)
+export default function RiwayatChatWA({ baseUrl, wa, dark, text, muted, kecil }) {
   const [buka, setBuka] = useState(false);
   const [data, setData] = useState(null); // { conv, pesan } | { kosong: true } | null (loading)
   const bawahRef = useRef(null);
@@ -31,11 +33,13 @@ export default function RiwayatChatWA({ baseUrl, wa, dark, text, muted }) {
   return (
     <>
       <button type="button" onClick={() => setBuka(true)}
-        style={{ width: '100%', padding: '10px 12px', marginBottom: 12, borderRadius: 8, border: '1px solid #25D366', background: dark ? '#16301f' : '#effbf2', color: dark ? '#7ee2a0' : '#128C3E', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-        💬 Lihat Riwayat Chat WA
+        style={kecil
+          ? { border: "1px solid #25D366", background: "none", borderRadius: 4, padding: "2px 8px", fontSize: 11, cursor: "pointer", color: dark ? "#7ee2a0" : "#128C3E", fontWeight: 600 }
+          : { width: "100%", padding: "10px 12px", marginBottom: 12, borderRadius: 8, border: "1px solid #25D366", background: dark ? "#16301f" : "#effbf2", color: dark ? "#7ee2a0" : "#128C3E", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+        {kecil ? "💬 Chat WA" : "💬 Lihat Riwayat Chat WA"}
       </button>
 
-      {buka && (
+      {buka && createPortal(( // portal: kartu Lost ber-opacity, popup jangan ikut transparan
         <div onClick={() => setBuka(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 2000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: dark ? '#1e1e2e' : '#fff', width: '100%', maxWidth: 640, height: '88vh', borderRadius: '16px 16px 0 0', display: 'flex', flexDirection: 'column' }}>
             <div style={{ padding: '12px 16px', borderBottom: border }}>
@@ -67,7 +71,7 @@ export default function RiwayatChatWA({ baseUrl, wa, dark, text, muted }) {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
     </>
   );
 }

@@ -491,7 +491,7 @@ function OpsiKategori({ k, setOpsi, s, th }) {
   if (k.nama === 'Kayu') {
     return (
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>
-        {['meja', 'kursi'].map((j) => <button key={j} style={s.chip((o.jenis || 'meja') === j)} onClick={() => setOpsi({ jenis: j })}>{j === 'meja' ? 'Meja/lemari/bidang besar' : 'Kursi makan/bar (65 jt)'}</button>)}
+        {[['meja', 'Meja/lemari/bidang besar'], ['kursi', 'Kursi makan/bar (65 jt)'], ['rangka', 'Rangka sofa/jok (tanpa rumus, pakai histori)']].map(([j, l]) => <button key={j} style={s.chip((o.jenis || 'meja') === j)} onClick={() => setOpsi({ jenis: j })}>{l}</button>)}
         {(o.jenis || 'meja') === 'meja' && (
           <select style={{ ...s.input, width: 'auto' }} value={o.rate || ''} onChange={(e) => setOpsi({ rate: Number(e.target.value) || undefined })}>
             <option value="">Rate default</option>
@@ -538,10 +538,12 @@ function EditorKomponen({ kat, c, i, setKomp, s, th, bahan, hapus }) {
   if (kat === 'Besi') {
     const besi = bahan.filter((b) => b.kategori === 'Besi');
     const hb = besi.find((b) => b.nama === c.bahan);
-    const lembar = hb ? hb.satuan === 'lembar' : !!(c.l && !c.panjang);
+    const lembar = hb ? hb.satuan === 'lembar' : !!((c.l || c.d) && !c.panjang);
     const opsi = [['', '— pilih bahan —'], ...besi.map((b) => [b.nama, `${b.nama}${b.harga ? '' : ' (harga kosong)'}`])];
     if (c.bahan && !hb) opsi.push([c.bahan, `${c.bahan} (belum ada di daftar)`]);
-    isi = [sel('bahan', opsi, 'Bahan'), inp('qty', 56), ...(lembar ? [inp('p'), inp('l')] : [inp('panjang', 80)]), chk('bending', 'bending'), chk('miter', 'miter')];
+    isi = [sel('bahan', opsi, 'Bahan'), inp('qty', 56), ...(lembar
+      ? [inp('d'), inp('p'), inp('l'), chk('custom', 'custom/CNC (min ½ lembar)')]
+      : [inp('panjang', 80), chk('bending', 'bending'), chk('miter', 'miter')])];
   } else if (kat === 'Kayu') {
     isi = [sel('bentuk', Object.keys(BENTUK_KAYU), 'Bentuk'), inp('qty', 56), ...(BENTUK_KAYU[c.bentuk || 'balok'] || []).map((d) => inp(d))];
   } else if (kat === 'Finishing') {
@@ -557,7 +559,7 @@ function EditorKomponen({ kat, c, i, setKomp, s, th, bahan, hapus }) {
         <button style={{ ...s.ghost, padding: '4px 10px' }} onClick={hapus}>×</button>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>{isi}</div>
-      <div style={{ fontSize: 11, color: th.muted, marginTop: 4 }}>ukuran dalam cm · per 1 unit barang</div>
+      <div style={{ fontSize: 11, color: th.muted, marginTop: 4 }}>ukuran dalam cm · per 1 unit barang{kat === 'Besi' && (c.d || c.l) && !c.panjang ? ' · plat bulat isi Ø saja; plat biasa = 1 lembar ÷ jumlah potong' : ''}</div>
     </div>
   );
 }
@@ -641,7 +643,7 @@ function DaftarHarga({ s, th, api, bahan, setBahan, isMobile }) {
   );
   return (
     <div>
-      <div style={{ fontSize: 13, color: th.muted, marginBottom: 8 }}>Harga bahan dipakai rumus Besi (harga × habis bahan × faktor). Perubahan harga tercatat di riwayat.</div>
+      <div style={{ fontSize: 13, color: th.muted, marginBottom: 8 }}>Harga bahan dipakai rumus Besi (harga × habis bahan × faktor). Plat lembaran: potongan bulat/kotak biasa = harga lembar ÷ jumlah potong per lembar; custom/CNC = plotting minimal ½ lembar. Perubahan harga tercatat di riwayat.</div>
       {bahan.filter((b) => b.kategori === 'Besi').map((b) => {
         const v = { ...b, ...(edit[b.id] || {}) };
         return (

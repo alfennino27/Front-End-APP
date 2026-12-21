@@ -212,7 +212,7 @@ const KalkulatorHpp = () => {
       <h4 style={{ marginBottom: 2 }}>Kalkulator HPP</h4>
       <div style={{ fontSize: 13, color: th.muted, marginBottom: 12 }}>Foto + deskripsi → AI memahami konstruksi → HPP per kategori (rumus, histori SPK, usulan AI, koreksi Anda) → harga jual → Quote.</div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        {[['hitungan', 'Hitungan'], ['harga', 'Daftar Harga Bahan'], ['rumus', 'Rumus']].map(([k, l]) => <button key={k} style={s.chip(tab === k)} onClick={() => setTab(k)}>{l}</button>)}
+        {[['hitungan', 'Hitungan'], ['harga', 'Repo Harga Bahan'], ['rumus', 'Rumus']].map(([k, l]) => <button key={k} style={s.chip(tab === k)} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === 'harga' && <DaftarHarga {...{ s, th, api, bahan, setBahan, isMobile }} />}
       {tab === 'rumus' && <RumusParam {...{ s, th, api }} />}
@@ -448,9 +448,10 @@ function KartuKategori({ k, setKat, s, th, isMobile, bahan, ubah }) {
       {/* 2. Histori */}
       <div style={kotak}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }} onClick={() => setBukaHist(!bukaHist)}>
-          <div style={{ fontWeight: 600, flex: 1 }}>{bukaHist ? '▾' : '▸'} 📚 Histori SPK mirip {h.mirip ? `(${h.mirip.length})` : ''}</div>
+          <div style={{ fontWeight: 600, flex: 1 }}>{bukaHist ? '▾' : '▸'} 📚 {['Finishing', 'Jok'].includes(k.nama) ? 'Histori biaya estimasi mirip' : 'Histori SPK mirip'} {h.mirip ? `(${h.mirip.length})` : ''}</div>
           <b>{h.median ? `median ${rp(h.median)}` : '—'}</b>
         </div>
+        {bukaHist && ['Finishing', 'Jok'].includes(k.nama) && <div style={{ fontSize: 11, color: th.muted, marginTop: 4 }}>Dari biaya estimasi order lama (tenaga + bahan), bukan harga SPK yang kebanyakan hanya tenaga.</div>}
         {bukaHist && (
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingTop: 8 }}>
             {(h.mirip || []).map((m) => <KartuHistori key={m.id || m.idProduct} m={m} th={th} />)}
@@ -569,7 +570,7 @@ function KartuHistori({ m, th }) {
   return (
     <div style={{ minWidth: 200, maxWidth: 220, border: `1px solid ${th.border}`, borderRadius: 10, padding: 8, fontSize: 12, flexShrink: 0 }}>
       {m.image ? <Image src={getImageUrl(m.image)} width="100%" height={120} style={{ objectFit: 'cover', borderRadius: 6 }} /> : <div style={{ height: 40 }} />}
-      <div style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>{rp(m.harga)}<span style={{ fontWeight: 400, color: th.muted, fontSize: 11 }}> /unit</span></div>
+      <div style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>{rp(m.harga)}<span style={{ fontWeight: 400, color: th.muted, fontSize: 11 }}> /unit{m.sumber === 'estimasi' ? ' · estimasi' : ''}</span></div>
       <div style={{ color: th.muted }}>{m.tanggal || '?'} · {m.pengrajin || '?'}{m.qty ? ` · qty ${m.qty}` : ''}</div>
       {m.namaBarang && <div style={{ fontWeight: 600 }}>{m.namaBarang}</div>}
       <div style={{ whiteSpace: 'pre-wrap', maxHeight: buka ? 'none' : 54, overflow: 'hidden', cursor: 'pointer' }} onClick={() => setBuka(!buka)}>{m.keterangan}</div>
@@ -614,9 +615,14 @@ function Ringkasan({ doc, ubah, s, th, isMobile }) {
 }
 
 // ======================================================================
+const KATEGORI_BAHAN = ['Besi', 'Kayu', 'Jok', 'Finishing', 'Marmer', 'Kaca', 'Rotan', 'Fiber', 'Veneer', 'Hardware', 'Lainnya'];
+const SATUAN_BAHAN = [['batang', 'per batang 6 m'], ['lembar', 'per lembar'], ['meter', 'per meter'], ['m2', 'per m²'], ['m3', 'per m³'], ['kg', 'per kg'], ['liter', 'per liter'], ['pcs', 'per pcs'], ['set', 'per set'], ['roll', 'per roll']];
+
 function DaftarHarga({ s, th, api, bahan, setBahan, isMobile }) {
   const [edit, setEdit] = useState({});
   const [baru, setBaru] = useState(null);
+  const [kat, setKat] = useState('Semua');
+  const [cari, setCari] = useState('');
   const simpan = async (b) => {
     try {
       const d = await api(`/kalkulator-hpp/harga-bahan/${b.id}`, { method: 'PUT', body: { ...b, ...edit[b.id] } });
@@ -625,44 +631,53 @@ function DaftarHarga({ s, th, api, bahan, setBahan, isMobile }) {
     } catch (e) { message.error(e.message); }
   };
   const tambah = async () => {
-    try { const d = await api('/kalkulator-hpp/harga-bahan', { method: 'POST', body: baru }); setBahan((xs) => [...xs, d]); setBaru(null); } catch (e) { message.error(e.message); }
+    try { const d = await api('/kalkulator-hpp/harga-bahan', { method: 'POST', body: baru }); setBahan((xs) => [...xs, d]); setBaru(null); message.success('Bahan ditambahkan'); } catch (e) { message.error(e.message); }
   };
   const hapus = async (b) => { try { await api(`/kalkulator-hpp/harga-bahan/${b.id}`, { method: 'DELETE' }); setBahan((xs) => xs.filter((x) => x.id !== b.id)); } catch (e) { message.error(e.message); } };
-  const baris = (b, v, set) => (
-    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : '2fr 1fr 1fr 1.3fr 2fr', gap: 6 }}>
-      <input style={s.input} placeholder="nama bahan" value={v.nama ?? ''} onChange={(e) => set({ nama: e.target.value })} />
-      <select style={s.input} value={v.satuan || 'batang'} onChange={(e) => set({ satuan: e.target.value })}>
-        <option value="batang">per batang 6 m</option><option value="lembar">per lembar</option>
-      </select>
+  const tampil = bahan.filter((b) => (kat === 'Semua' || b.kategori === kat) && (!cari || `${b.nama} ${b.catatan || ''}`.toLowerCase().includes(cari.toLowerCase())));
+  const jumlah = (k) => bahan.filter((b) => b.kategori === k).length;
+  const baris = (v, set) => (
+    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : '1fr 2fr 1.2fr 1fr 1.2fr 2fr', gap: 6 }}>
+      <select style={s.input} value={v.kategori || 'Lainnya'} onChange={(e) => set({ kategori: e.target.value })}>{KATEGORI_BAHAN.map((k) => <option key={k} value={k}>{k}</option>)}</select>
+      <input style={s.input} placeholder="nama bahan (mis. Plat besi 3 mm)" value={v.nama ?? ''} onChange={(e) => set({ nama: e.target.value })} />
+      <select style={s.input} value={v.satuan || 'pcs'} onChange={(e) => set({ satuan: e.target.value })}>{SATUAN_BAHAN.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       {v.satuan === 'lembar'
-        ? <input style={s.input} placeholder="P×L lembar" value={`${v.ukuranP || ''}${v.ukuranP || v.ukuranL ? '×' : ''}${v.ukuranL || ''}`} onChange={(e) => { const [p, l] = e.target.value.split(/[x×*]/); set({ ukuranP: Number(p) || 0, ukuranL: Number(l) || 0 }); }} />
-        : <div style={{ fontSize: 12, color: th.muted, alignSelf: 'center' }}>600 cm</div>}
+        ? <input style={s.input} placeholder="P×L cm" value={`${v.ukuranP || ''}${v.ukuranP || v.ukuranL ? '×' : ''}${v.ukuranL || ''}`} onChange={(e) => { const [p, l] = e.target.value.split(/[x×*]/); set({ ukuranP: Number(p) || 0, ukuranL: Number(l) || 0 }); }} />
+        : <div style={{ fontSize: 12, color: th.muted, alignSelf: 'center' }}>{v.satuan === 'batang' ? '600 cm' : ''}</div>}
       <input style={s.input} inputMode="numeric" placeholder="harga" value={ribuan(v.harga)} onChange={(e) => set({ harga: angka(e.target.value) })} />
-      <input style={s.input} placeholder="catatan" value={v.catatan || ''} onChange={(e) => set({ catatan: e.target.value })} />
+      <input style={s.input} placeholder="catatan (merk, tebal, supplier)" value={v.catatan || ''} onChange={(e) => set({ catatan: e.target.value })} />
     </div>
   );
   return (
     <div>
-      <div style={{ fontSize: 13, color: th.muted, marginBottom: 8 }}>Harga bahan dipakai rumus Besi (harga × habis bahan × faktor). Plat lembaran: potongan bulat/kotak biasa = harga lembar ÷ jumlah potong per lembar; custom/CNC = plotting minimal ½ lembar. Perubahan harga tercatat di riwayat.</div>
-      {bahan.filter((b) => b.kategori === 'Besi').map((b) => {
+      <div style={{ fontSize: 13, color: th.muted, marginBottom: 8 }}>Repo harga semua bahan (plat, hollow, triplek, kayu, kain, busa, cat, kaca, hardware…). AI membaca daftar ini saat menghitung; rumus Besi memakai harga besi/plat. Plat lembaran: potong bulat/kotak biasa = harga lembar ÷ jumlah potong per lembar; custom/CNC = plotting min ½ lembar. Perubahan harga tercatat di riwayat.</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+        {['Semua', ...KATEGORI_BAHAN].map((k) => <button key={k} style={s.chip(kat === k)} onClick={() => setKat(k)}>{k}{k !== 'Semua' && jumlah(k) ? ` (${jumlah(k)})` : ''}</button>)}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <input style={s.input} placeholder="Cari bahan…" value={cari} onChange={(e) => setCari(e.target.value)} />
+        <button style={{ ...s.btn, whiteSpace: 'nowrap' }} onClick={() => setBaru({ kategori: kat === 'Semua' ? 'Besi' : kat, nama: '', satuan: kat === 'Besi' || kat === 'Semua' ? 'batang' : 'pcs', harga: 0, catatan: '' })}>+ Bahan</button>
+      </div>
+      {baru && (
+        <div style={{ ...s.card, borderColor: th.accent }}>
+          {baris(baru, (p) => setBaru((x) => ({ ...x, ...p })))}
+          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}><button style={s.btn} onClick={tambah}>Tambah</button><button style={s.ghost} onClick={() => setBaru(null)}>Batal</button></div>
+        </div>
+      )}
+      {!tampil.length && <div style={{ color: th.muted, padding: 12 }}>Belum ada bahan di sini.</div>}
+      {tampil.map((b) => {
         const v = { ...b, ...(edit[b.id] || {}) };
         return (
-          <div key={b.id} style={{ ...s.card, padding: 10 }}>
-            {baris(b, v, (p) => setEdit((e) => ({ ...e, [b.id]: { ...(e[b.id] || {}), ...p } })))}
+          <div key={b.id} style={{ ...s.card, padding: 10, ...(Number(b.harga) ? {} : { borderColor: '#f5a524' }) }}>
+            {baris(v, (p) => setEdit((e) => ({ ...e, [b.id]: { ...(e[b.id] || {}), ...p } })))}
             <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}>
-              <span style={{ fontSize: 11, color: th.muted, flex: 1 }}>berlaku sejak {b.berlakuSejak || '-'}{(b.riwayat || []).length ? ` · ${b.riwayat.length} perubahan` : ''}</span>
+              <span style={{ fontSize: 11, color: th.muted, flex: 1 }}>{Number(b.harga) ? '' : '⚠ harga kosong · '}berlaku sejak {b.berlakuSejak || '-'}{(b.riwayat || []).length ? ` · ${b.riwayat.length} perubahan` : ''}</span>
               {edit[b.id] && <button style={s.btn} onClick={() => simpan(b)}>Simpan</button>}
               <Popconfirm title={`Hapus ${b.nama}?`} onConfirm={() => hapus(b)}><button style={s.ghost}>Hapus</button></Popconfirm>
             </div>
           </div>
         );
       })}
-      {baru ? (
-        <div style={s.card}>
-          {baris(baru, baru, (p) => setBaru((x) => ({ ...x, ...p })))}
-          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}><button style={s.btn} onClick={tambah}>Tambah</button><button style={s.ghost} onClick={() => setBaru(null)}>Batal</button></div>
-        </div>
-      ) : <button style={s.btn} onClick={() => setBaru({ kategori: 'Besi', nama: '', satuan: 'batang', harga: 0, catatan: '' })}>+ Bahan</button>}
     </div>
   );
 }

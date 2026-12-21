@@ -100,3 +100,9 @@ Temuan: rumus skill **terlalu tinggi 3–7× dibanding harga SPK global**:
 - Plat lembaran kecil (tapak Ø40) dihitung 0,5 lembar × Rp1,5 jt × 2,5 = Rp1,9 jt.
 - Rate kayu 25 jt/m³ (meja) dipakai untuk rangka sofa tersembunyi.
 Usulan AI yang menimbang histori jauh lebih dekat, dan secara default nilai final mengikuti usulan AI. Kalibrasi rumus menunggu keputusan owner.
+
+## 13. Keputusan owner setelah kalibrasi (2026-12-22, LIVE)
+- **Plat lembaran**: potongan bulat/kotak biasa = harga lembar (122×244) ÷ jumlah potong per lembar (Ø40 → 18 pcs). Custom/CNC = plotting minimal ½ lembar. Lalu ditambah hollow/pipa, semuanya × 2,5.
+- **Rangka sofa/jok**: tanpa rumus kubikasi (opsi Kayu `rangka`), angka dari histori + AI.
+- **Repo harga bahan** semua kategori (Besi, Kayu, Jok, Finishing, Marmer, Kaca, Rotan, Fiber, Veneer, Hardware, Lainnya), diisi owner. AI membacanya saat memberi usulan.
+- **Finishing & Jok**: SPK kebanyakan hanya tenaga, jadi histori memakai **biaya estimasi** per unit (`Projects.estimasi<Cat>`, tenaga + bahan).

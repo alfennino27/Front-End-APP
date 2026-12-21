@@ -60,8 +60,11 @@ function cekGaya(posts, list) {
     if (f) out.push(`Post ${i + 1}: kalimat template/khas AI ("${(esc(p.t).match(f) || [''])[0].trim()}")`);
     if (RE_EMOJI.test(esc(p.t))) out.push(`Post ${i + 1}: ada emoji`);
     if (/[—–]/.test(esc(p.t))) out.push(`Post ${i + 1}: ada tanda pisah panjang (—)`);
-    if (list.length && !keywordDalam(p.t, list).length) out.push(`Post ${i + 1}: belum ada keyword`);
+    if (i === 0 && list.length && !keywordDalam(p.t, list).length) out.push('Post 1: belum ada keyword utama');
   });
+  const adaKw = posts.filter((p) => keywordDalam(p.t, list).length).length;
+  const minimal = Math.ceil(posts.length / 3);
+  if (list.length && posts.length >= 3 && adaKw < minimal) out.push(`Baru ${adaKw} post yang memuat keyword, minimal ${minimal} (sepertiga utas)`);
   const hit = {};
   posts.forEach((p) => keywordDalam(p.t, list).forEach((k) => { hit[k] = (hit[k] || 0) + 1; }));
   Object.entries(hit).filter(([, n]) => n > 2).forEach(([k, n]) => out.push(`Keyword "${k}" muncul di ${n} post — terasa dipaksa, maks 2`));
@@ -469,7 +472,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     if (sheet.jenis === 'keyword') {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Keyword SEO Threads</div>
-          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', lineHeight: 1.5 }}>Satu baris = satu keyword. Varian ditulis dalam baris yang sama dipisah <b>|</b> (mis. <i>custom kursi makan | kursi makan custom</i>). AI menyisipkan minimal 1 keyword per post, post 1 wajib keyword utama, lalu dipakai sebagai topic tag.</div>
+          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', lineHeight: 1.5 }}>Satu baris = satu keyword. Varian ditulis dalam baris yang sama dipisah <b>|</b> (mis. <i>custom kursi makan | kursi makan custom</i>). Post 1 wajib keyword utama (dipakai sebagai topic tag); post lain hanya kalau alami, sekitar sepertiga utas.</div>
           <textarea id="kw-threads" defaultValue={keywords.join('\n')} rows={14} style={{ width: '100%', border: T.border, borderRadius: 8, padding: 10, fontSize: 15, lineHeight: 1.6, background: T.soft, color: T.text, boxSizing: 'border-box', fontFamily: 'inherit' }} />
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
             <button className="no-active" style={btn()} onClick={() => setSheet(null)}>Batal</button>
@@ -655,7 +658,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                   </div>
                   <textarea value={p.t} readOnly={terkunci} onChange={(e) => { const v = e.target.value; ubah((x) => { x.posts[i].t = v; }); }} rows={Math.min(9, Math.max(3, Math.ceil(esc(p.t).length / 50)))} style={ta} />
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, marginTop: 2 }}>
-                    {(() => { const kw = keywordDalam(p.t, keywords); return keywords.length ? <span style={{ color: kw.length ? (dark ? '#9bd16a' : '#3f6d10') : '#a36200' }}>{kw.length ? `🔑 ${kw.join(', ')}` : '🔑 belum ada keyword'}</span> : <span />; })()}
+                    {(() => { const kw = keywordDalam(p.t, keywords); return keywords.length ? <span style={{ color: kw.length ? (dark ? '#9bd16a' : '#3f6d10') : i === 0 ? '#a36200' : T.muted }}>{kw.length ? `🔑 ${kw.join(', ')}` : i === 0 ? '🔑 belum ada keyword utama' : '🔑 tanpa keyword (boleh)'}</span> : <span />; })()}
                     <span style={{ color: esc(p.t).length > MAKS ? '#a32d2d' : T.muted, fontWeight: esc(p.t).length > MAKS ? 700 : 400 }}>{esc(p.t).length}/{MAKS}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -682,7 +685,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
 
             <div style={{ marginTop: 14 }}>
               {flags.length ? flags.map((f) => <Flag key={f}>⚠️ {f}</Flag>) : <Flag ok>🔒 Cek privasi lolos: tidak ada nama customer, harga, alamat, atau nomor telepon.</Flag>}
-              {flagsGaya.length ? flagsGaya.map((f) => <div key={f} style={{ fontSize: 12, borderRadius: 8, padding: '8px 10px', marginTop: 8, background: dark ? '#3a2a10' : '#FDF3E3', color: dark ? '#f3c77a' : '#a36200', border: `1px solid ${dark ? '#5a4520' : '#f0d9ad'}` }}>✍️ {f}</div>) : <Flag ok>✍️ Gaya & keyword oke: tiap post ada keyword, tanpa emoji & kalimat template.</Flag>}
+              {flagsGaya.length ? flagsGaya.map((f) => <div key={f} style={{ fontSize: 12, borderRadius: 8, padding: '8px 10px', marginTop: 8, background: dark ? '#3a2a10' : '#FDF3E3', color: dark ? '#f3c77a' : '#a36200', border: `1px solid ${dark ? '#5a4520' : '#f0d9ad'}` }}>✍️ {f}</div>) : <Flag ok>✍️ Gaya & keyword oke: post 1 ada keyword utama, tanpa emoji & kalimat template.</Flag>}
             </div>
 
             {ed.status === 'terbit' ? (

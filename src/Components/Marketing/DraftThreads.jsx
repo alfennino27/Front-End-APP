@@ -214,7 +214,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       if (kotor) await simpan(true);
       const d = await panggil(`/marketing/threads-draft/${ed.id}/post`, { method: 'POST', body: JSON.stringify({ abaikan_peringatan: abaikan }) });
       ganti(d);
-      setPesan(d.cerita_slug ? { ok: true, t: '✅ Utas sudah terbit di Threads dan website (Proyek)' } : { ok: false, t: `✅ Terbit di Threads, tapi belum masuk website: ${d.website_error || 'coba tombol Salin ke website'}` });
+      setPesan(d.jenis === 'edukasi' ? { ok: true, t: '✅ Utas edukasi sudah terbit di Threads' } : d.cerita_slug ? { ok: true, t: '✅ Utas sudah terbit di Threads dan website (Proyek)' } : { ok: false, t: `✅ Terbit di Threads, tapi belum masuk website: ${d.website_error || 'coba tombol Salin ke website'}` });
     } catch (e) {
       setPesan({ ok: false, t: e.message });
       try { const l = await panggil('/marketing/threads-draft'); setList(l); const x = l.find((y) => y.id === ed.id); if (x) setEd(x); } catch { /* abaikan */ }
@@ -339,6 +339,41 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     } catch (e) { alert(e.message); }
     setProses(null);
   }
+  // ── Edukasi: AI cari ide → tulis draft (tidak terkait order, tidak ke website) ──
+  async function cariIdeEdukasi(arah = '') {
+    setSheet({ jenis: 'edukasi', arah, ide: null, cari: true });
+    try {
+      const j = await panggil('/marketing/threads-edukasi/ide', { method: 'POST', body: JSON.stringify({ arah }) });
+      setSheet((s) => (s?.jenis === 'edukasi' ? { ...s, ide: j.ide, cari: false } : s));
+    } catch (e) { setSheet((s) => (s?.jenis === 'edukasi' ? { ...s, ide: [], cari: false, err: e.message } : s)); }
+  }
+  async function buatEdukasi(body, kunciProses) {
+    setProses(kunciProses);
+    try {
+      const j = await panggil('/marketing/threads-edukasi/buat', { method: 'POST', body: JSON.stringify(body) });
+      setSheet(null); await muat(); buka(j.draft);
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
+  async function gambarAi(prompt) {
+    setProses('gambar-ai');
+    try {
+      const j = await panggil(`/marketing/threads-draft/${ed.id}/gambar-ai`, { method: 'POST', body: JSON.stringify({ prompt }) });
+      setEd((x) => ({ ...x, galeri: j.draft.galeri, biaya_gambar_usd: j.draft.biaya_gambar_usd }));
+      setSheet((s) => (s ? { ...s, sel: [...(s.sel || []), j.item.id] } : s));
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
+  async function fotoInternet(q) {
+    setProses('internet');
+    try {
+      const j = await panggil(`/marketing/threads-draft/${ed.id}/foto-internet`, { method: 'POST', body: JSON.stringify({ q }) });
+      setEd((x) => ({ ...x, galeri: j.draft.galeri }));
+      if (!j.baru.length) alert('Tidak ada foto baru untuk kata kunci itu. Coba kata kunci bahasa Inggris lain.');
+      else setSheet((s) => (s ? { ...s, grup: 'Internet' } : s));
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
   async function bukaPilihInvoice(q = '') {
     setSheet({ jenis: 'invoice', q, rows: null });
     try { const rows = await panggil(`/marketing/threads-draft/invoice-selesai?q=${encodeURIComponent(q)}`); setSheet((s) => (s?.jenis === 'invoice' ? { ...s, rows } : s)); } catch (e) { setSheet((s) => ({ ...s, rows: [], err: e.message })); }
@@ -411,9 +446,25 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Pilih foto untuk post {sheet.i + 1}</div>
           <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <span>Semua foto invoice ini: Barang Jadi, progres & balasan komentar, foto item, referensi, WhatsApp. Bisa juga upload baru.</span>
+            <span>{ed.jenis === 'edukasi' ? 'Foto katalog & Barang Jadi ERP yang cocok dengan topik, foto internet bebas lisensi, dan gambar AI. Bisa juga upload baru.' : 'Semua foto invoice ini: Barang Jadi, progres & balasan komentar, foto item, referensi, WhatsApp. Bisa juga upload baru.'}</span>
             <button className="no-active" disabled={!!proses} style={btnSm()} onClick={segarkanGaleri}>{proses === 'galeri' ? 'Memuat…' : '🔄 Tarik ulang foto dari ERP'}</button>
           </div>
+          {ed.jenis === 'edukasi' && (
+            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', marginBottom: 10 }}>
+              <div style={{ border: T.border, borderRadius: 8, padding: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>✨ Buat gambar AI</div>
+                <textarea id="prompt-ai" rows={3} defaultValue={(ed.saran_gambar_ai || []).find((g) => g.post === sheet.i + 1)?.prompt || ed.saran_gambar_ai?.[0]?.prompt || ''} placeholder="Deskripsi gambar (bahasa Inggris lebih akurat)" style={{ width: '100%', border: T.border, borderRadius: 6, padding: 6, fontSize: 14, background: T.soft, color: T.text, boxSizing: 'border-box', fontFamily: 'inherit' }} />
+                <button className="no-active" disabled={!!proses} style={{ ...btnSm('primary'), marginTop: 4 }} onClick={() => gambarAi(document.getElementById('prompt-ai').value)}>{proses === 'gambar-ai' ? 'Membuat… (±20 dtk)' : 'Buat gambar'}</button>
+                <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Berbayar per gambar (Gemini).{ed.biaya_gambar_usd ? ` Draft ini: $${Number(ed.biaya_gambar_usd).toFixed(2)}` : ''}</div>
+              </div>
+              <div style={{ border: T.border, borderRadius: 8, padding: 8 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>🔎 Cari foto internet</div>
+                <input id="q-internet" defaultValue={ed.ide?.cari_internet?.[0] || ''} placeholder="mis. teak wood grain" onKeyDown={(e) => { if (e.key === 'Enter') fotoInternet(e.currentTarget.value); }} style={{ width: '100%', border: T.border, borderRadius: 6, padding: '7px 8px', fontSize: 16, background: T.soft, color: T.text, boxSizing: 'border-box' }} />
+                <button className="no-active" disabled={!!proses} style={{ ...btnSm(), marginTop: 4 }} onClick={() => fotoInternet(document.getElementById('q-internet').value)}>{proses === 'internet' ? 'Mencari…' : 'Cari'}</button>
+                <div style={{ fontSize: 11, color: T.muted, marginTop: 4 }}>Hanya foto berlisensi bebas untuk komersial. Kredit fotografer ditempel otomatis saat posting.</div>
+              </div>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 10, paddingBottom: 2 }}>
             {[['', `Semua (${(ed.galeri || []).length})`], ...semuaGrup.map((g) => [g, `${g} (${nGrup(g)})`])].map(([g, l]) => (
               <button key={g || 'semua'} className="no-active" onClick={() => setSheet({ ...sheet, grup: g })} style={{ ...btnSm(), whiteSpace: 'nowrap', flexShrink: 0, ...((sheet.grup || '') === g ? { background: '#013175', color: '#fff', border: 'none' } : {}) }}>{l}</button>
@@ -425,7 +476,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               return (
                 <div key={f.id} onClick={() => setSheet({ ...sheet, sel: on ? sel.filter((x) => x !== f.id) : [...sel, f.id] })} style={{ aspectRatio: '1/1', borderRadius: 8, position: 'relative', cursor: 'pointer', overflow: 'hidden', border: `3px solid ${on ? '#2e7d32' : 'transparent'}`, background: dark ? '#2a2a2a' : '#eee' }}>
                   <img src={img(f.url)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <span style={{ position: 'absolute', top: 4, left: 4, fontSize: 9, background: 'rgba(0,0,0,.6)', color: '#fff', padding: '1px 5px', borderRadius: 4, maxWidth: '85%', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{f.sumber}{dipakai.has(f.id) ? ' · dipakai' : ''}</span>
+                  <span style={{ position: 'absolute', top: 4, left: 4, fontSize: 9, background: 'rgba(0,0,0,.6)', color: '#fff', padding: '1px 5px', borderRadius: 4, maxWidth: '85%', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{f.sumber}{f.lisensi ? ` · ${f.lisensi}` : ''}{dipakai.has(f.id) ? ' · dipakai' : ''}</span>
                   {on && <span style={{ position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: '50%', background: '#2e7d32', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>✓</span>}
                   <span title={f.label} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, fontSize: 9, background: 'linear-gradient(transparent,rgba(0,0,0,.7))', color: '#fff', padding: '10px 4px 3px', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{f.label}</span>
                 </div>
@@ -482,6 +533,33 @@ export default function DraftThreads({ dark, T, onJumlah }) {
           </div>
         </> });
     }
+    if (sheet.jenis === 'edukasi') {
+      return Sheet({ children: <>
+          <div style={{ fontSize: 18, fontWeight: 800 }}>🎓 Draft edukasi</div>
+          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px' }}>Utas edukasi (bahan, ukuran, perawatan, tips pesan custom). AI mencari ide, menulis utas, dan mengumpulkan foto ERP, foto internet & gambar AI. Tidak ikut ke website.</div>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+            <input id="topik-edu" placeholder="Tulis topik sendiri, mis. cara merawat meja marmer" onKeyDown={(e) => { if (e.key === 'Enter' && e.currentTarget.value.trim()) buatEdukasi({ topik: e.currentTarget.value }, 'edu-topik'); }} style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: 8, border: T.border, background: T.soft, color: T.text, fontSize: 16 }} />
+            <button className="no-active" disabled={!!proses} style={btnSm('primary')} onClick={() => { const v = document.getElementById('topik-edu').value.trim(); if (v) buatEdukasi({ topik: v }, 'edu-topik'); }}>{proses === 'edu-topik' ? 'Menulis… (±40 dtk)' : 'Tulis'}</button>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+            <b style={{ fontSize: 13 }}>Atau pilih ide dari AI</b>
+            <button className="no-active" disabled={!!proses || sheet.cari} style={btnSm()} onClick={() => cariIdeEdukasi(document.getElementById('arah-edu')?.value || '')}>{sheet.cari ? 'Mencari…' : '🔄 Ide lain'}</button>
+          </div>
+          <input id="arah-edu" defaultValue={sheet.arah || ''} placeholder="Arahan opsional, mis. fokus perawatan / untuk cafe" onKeyDown={(e) => { if (e.key === 'Enter') cariIdeEdukasi(e.currentTarget.value); }} style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: T.border, background: T.soft, color: T.text, fontSize: 16, marginBottom: 8, boxSizing: 'border-box' }} />
+          {sheet.cari && !sheet.ide ? <div style={{ color: T.muted, padding: 16, textAlign: 'center' }}>AI sedang mencari ide… (±15 dtk)</div>
+            : (sheet.ide || []).map((ide, k) => (
+              <div key={k} style={{ padding: '10px 0', borderBottom: `1px solid ${T.row}`, display: 'flex', gap: 10, justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{ide.judul}</div>
+                  <div style={{ fontSize: 12, color: T.muted }}>{ide.sudut}</div>
+                  {ide.keyword && <div style={{ fontSize: 11, color: dark ? '#9bd16a' : '#3f6d10', marginTop: 2 }}>🔑 {ide.keyword}</div>}
+                </div>
+                <button className="no-active" disabled={!!proses} style={{ ...btnSm('primary'), flexShrink: 0 }} onClick={() => buatEdukasi({ ide }, `edu-${k}`)}>{proses === `edu-${k}` ? 'Menulis… (±40 dtk)' : 'Tulis draft'}</button>
+              </div>
+            ))}
+          {sheet.err && <div style={{ color: '#a32d2d', padding: 8 }}>{sheet.err}</div>}
+        </> });
+    }
     if (sheet.jenis === 'invoice') {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Buat draft dari invoice</div>
@@ -519,9 +597,10 @@ export default function DraftThreads({ dark, T, onJumlah }) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button className="no-active" style={btnSm()} onClick={() => setSheet({ jenis: 'keyword' })}>🔑 Keyword SEO ({keywords.length})</button>
             <button className="no-active" style={btnSm()} onClick={() => bukaPilihInvoice('')}>＋ Buat dari invoice</button>
+            <button className="no-active" style={btnSm('primary')} onClick={() => cariIdeEdukasi('')}>🎓 Draft edukasi</button>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>Draft dibuat otomatis saat semua item satu invoice selesai (Completed). Customer otomatis disamarkan.</div>
+        <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>Draft cerita order dibuat otomatis saat semua item satu invoice selesai (Completed), customer disamarkan, dan ikut terbit di website. Draft edukasi dibuat lewat “🎓 Draft edukasi” dan hanya ke Threads.</div>
         {loading && !list.length ? <div style={{ textAlign: 'center', padding: 40, color: T.muted }}>Memuat…</div>
           : err ? <div style={{ ...card, color: '#a32d2d' }}>Gagal memuat: {err}</div>
             : !tampil.length ? <div style={{ textAlign: 'center', padding: '40px 20px', border: `1px dashed ${dark ? '#333' : '#ddd'}`, borderRadius: 12, color: T.muted }}>Belum ada draft di sini. Draft baru muncul otomatis saat ada invoice yang selesai, atau klik “＋ Buat dari invoice”.</div>
@@ -538,16 +617,17 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                           {f.length > 0 && <span style={{ position: 'absolute', bottom: 4, right: 4, fontSize: 10, background: 'rgba(0,0,0,.55)', color: '#fff', padding: '1px 5px', borderRadius: 4 }}>📷 {f.length}</span>}
                         </div>
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={d.status} /><span style={{ fontSize: 11, color: T.muted }}>{d.kode_invoice}</span></div>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={d.status} />{d.jenis === 'edukasi' ? <span style={{ fontSize: 11, fontWeight: 700, color: dark ? '#c9b3ff' : '#5b3aa8' }}>🎓 Edukasi</span> : <span style={{ fontSize: 11, color: T.muted }}>{d.kode_invoice}</span>}</div>
                           <div style={{ fontWeight: 700, lineHeight: 1.35, margin: '4px 0', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{esc(d.posts[0]?.t).split('\n')[0]}</div>
                           <div style={{ fontSize: 12, color: T.muted }}>🧾 {d.ringkas}</div>
                           <div style={{ fontSize: 12, color: T.muted, marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <span>🧵 {d.posts.length} post</span>
-                            {d.status === 'terbit' && <span title={d.cerita_slug ? 'Sudah di website' : 'Belum di website'}>{d.cerita_slug ? '🌐 web' : '🌐 belum di web'}</span>}
+                            {d.status === 'terbit' && d.jenis !== 'edukasi' && <span title={d.cerita_slug ? 'Sudah di website' : 'Belum di website'}>{d.cerita_slug ? '🌐 web' : '🌐 belum di web'}</span>}
                             {d.status === 'terbit' ? <span>{d.statistik ? `👁 ${d.statistik.views.toLocaleString('id-ID')} views · ER ${String(d.statistik.er).replace('.', ',')}%` : 'statistik muncul setelah sync harian'} · terbit {String(d.terbit_at).slice(0, 10)}</span>
                               : d.status === 'tolak' ? <span>{d.alasan_tolak || ''}</span>
                                 : d.status === 'gagal' ? <span style={{ color: '#a32d2d' }}>⚠️ {String(d.error || '').slice(0, 80)}</span>
                                   : d.status === 'terjadwal' ? <span style={{ color: dark ? '#7fd6c4' : '#0f6b5c', fontWeight: 600 }}>🗓 terbit {fmtJadwal(d.jadwal_at)}</span>
+                                  : d.jenis === 'edukasi' ? <span>dibuat {String(d.created_at || '').slice(0, 10)}</span>
                                   : <span>✅ invoice selesai {d.invoice_selesai || '-'}</span>}
                           </div>
                         </div>
@@ -572,7 +652,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <button className="no-active" style={btnSm('ghost')} onClick={tutupEditor}>‹ Kembali ke daftar</button>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={ed.status} /><span style={{ fontSize: 12, color: T.muted }}>{ed.kode_invoice} · {ed.ringkas}</span>{kotor && <span style={{ fontSize: 11, color: '#a36200' }}>● belum disimpan</span>}</div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={ed.status} /><span style={{ fontSize: 12, color: T.muted }}>{ed.jenis === 'edukasi' ? '🎓 Edukasi' : ed.kode_invoice} · {ed.ringkas}</span>{kotor && <span style={{ fontSize: 11, color: '#a36200' }}>● belum disimpan</span>}</div>
       </div>
       {isMobile && (
         <div style={{ display: 'inline-flex', border: T.border, borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
@@ -594,7 +674,14 @@ export default function DraftThreads({ dark, T, onJumlah }) {
         {tampilEdit && (
           <div>
             <details open={!isMobile} style={{ ...card, padding: 0, marginBottom: 12 }}>
-              <summary style={{ padding: '12px 14px', fontWeight: 700, cursor: 'pointer' }}>📚 Bahan cerita (dibaca AI)</summary>
+              <summary style={{ padding: '12px 14px', fontWeight: 700, cursor: 'pointer' }}>{ed.jenis === 'edukasi' ? '🎓 Ide edukasi (dibaca AI)' : '📚 Bahan cerita (dibaca AI)'}</summary>
+              {ed.jenis === 'edukasi' ? (
+                <div style={{ padding: '0 14px 14px', fontSize: 13, lineHeight: 1.6 }}>
+                  <div style={{ fontWeight: 700 }}>{ed.ide?.judul}</div>
+                  <div style={{ color: T.muted }}>{ed.ide?.sudut}</div>
+                  {(ed.saran_gambar_ai || []).length > 0 && <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>Saran gambar AI: {(ed.saran_gambar_ai || []).map((g) => `post ${g.post}: ${g.prompt}`).join(' · ')}</div>}
+                </div>
+              ) : (
               <div style={{ padding: '0 14px 14px', fontSize: 13, lineHeight: 1.6 }}>
                 {ed.sumber?.wa?.length > 0 && <><div style={{ fontSize: 12, color: T.muted }}>Ringkasan chat WhatsApp</div>{ed.sumber.wa.map((x) => <div key={x} style={{ padding: '6px 0', borderBottom: `1px solid ${T.row}` }}>💬 {x}</div>)}</>}
                 <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Item invoice</div>
@@ -602,14 +689,15 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                 <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Produksi</div>
                 {(ed.sumber?.prod || []).map((x) => <div key={x} style={{ padding: '6px 0', borderBottom: `1px solid ${T.row}` }}>🛠️ {x}</div>)}
               </div>
+              )}
             </details>
 
-            <div style={{ ...card, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+            {ed.jenis !== 'edukasi' && <div style={{ ...card, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
               <div onClick={() => !kunci && ubah((x) => { x.setuju_customer = !x.setuju_customer; })} style={{ width: 44, height: 26, borderRadius: 13, background: ed.setuju_customer ? '#2e7d32' : '#bbb', position: 'relative', cursor: kunci ? 'default' : 'pointer', flexShrink: 0 }}>
                 <div style={{ position: 'absolute', top: 3, left: ed.setuju_customer ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: '.2s' }} />
               </div>
               <div><b>Customer setuju namanya disebut</b><div style={{ fontSize: 12, color: T.muted }}>{ed.setuju_customer ? 'Nama customer boleh tampil.' : 'Mati = customer disamarkan. Harga, alamat & nomor WA tidak pernah ditampilkan.'}</div></div>
-            </div>
+            </div>}
 
             <div style={{ ...card, padding: '10px 14px', marginBottom: 12 }}>
               <b>Topic tag Threads</b>
@@ -622,9 +710,9 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <b>🧵 Utas — {ed.posts.length} post · {totalFoto} foto</b>
               {!kunci && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <select value={ed.gaya || 'kronologi'} onChange={(e) => ubah((x) => { x.gaya = e.target.value; })} style={{ ...btnSm(), fontWeight: 400 }}>
+                  {ed.jenis !== 'edukasi' && <select value={ed.gaya || 'kronologi'} onChange={(e) => ubah((x) => { x.gaya = e.target.value; })} style={{ ...btnSm(), fontWeight: 400 }}>
                     {GAYA.map(([k, l]) => <option key={k} value={k}>Gaya: {l}</option>)}
-                  </select>
+                  </select>}
                   <button className="no-active" disabled={!!proses} style={btnSm()} onClick={tulisUlang}>{proses === 'ulang' ? 'Menulis… (±20 dtk)' : '✨ Tulis ulang'}</button>
                 </div>
               )}
@@ -693,7 +781,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
             {ed.status === 'terbit' ? (
               <>
                 <Flag ok>✅ Terbit {String(ed.terbit_at).slice(0, 16).replace('T', ' ')}{ed.permalink && <> — <a href={ed.permalink} target="_blank" rel="noreferrer">lihat di Threads ↗</a></>}</Flag>
-                {ed.cerita_slug ? (
+                {ed.jenis === 'edukasi' ? null : ed.cerita_slug ? (
                   <Flag ok>🌐 Tampil di website — <a href={`${SITE_URL}/proyek/${ed.cerita_slug}`} target="_blank" rel="noreferrer">lihat di Proyek ↗</a> · judul & isi bisa diedit di Dashboard website › Cerita Project</Flag>
                 ) : (
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 10 }}>

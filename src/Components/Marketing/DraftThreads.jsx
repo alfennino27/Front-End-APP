@@ -18,7 +18,7 @@ const STATUS = {
   terbit: ['Terbit', '#EDF5E1', '#3f6d10', '#16291a', '#9bd16a'],
   tolak: ['Ditolak', '#f2f2f2', '#888', '#2a2a2a', '#aaa'],
 };
-const GAYA = [['cerita', 'Cerita proyek'], ['edukasi', 'Edukasi material'], ['bts', 'Behind the scene'], ['singkat', 'Singkat (1–2 post)']];
+const GAYA = [['kronologi', 'Kronologi proyek (awal–akhir)'], ['cerita', 'Cerita proyek'], ['edukasi', 'Edukasi material'], ['bts', 'Behind the scene'], ['singkat', 'Singkat (1–2 post)']];
 const esc = (s) => String(s || '');
 const fmtJadwal = (iso) => (iso ? new Date(iso).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : '-');
 // Date → nilai <input type="datetime-local"> (jam lokal perangkat)
@@ -617,7 +617,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               <b>🧵 Utas — {ed.posts.length} post · {totalFoto} foto</b>
               {!kunci && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <select value={ed.gaya || 'cerita'} onChange={(e) => ubah((x) => { x.gaya = e.target.value; })} style={{ ...btnSm(), fontWeight: 400 }}>
+                  <select value={ed.gaya || 'kronologi'} onChange={(e) => ubah((x) => { x.gaya = e.target.value; })} style={{ ...btnSm(), fontWeight: 400 }}>
                     {GAYA.map(([k, l]) => <option key={k} value={k}>Gaya: {l}</option>)}
                   </select>
                   <button className="no-active" disabled={!!proses} style={btnSm()} onClick={tulisUlang}>{proses === 'ulang' ? 'Menulis… (±20 dtk)' : '✨ Tulis ulang'}</button>

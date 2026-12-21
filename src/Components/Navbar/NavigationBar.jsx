@@ -527,6 +527,7 @@ const NavigationBar = () => {
       items: [
         menuItem('Invoice', '/invoice', 'Invoice', <FaFileInvoiceDollar />),
         menuItem('Quote', '/quote', 'Quote', <span role="img" aria-label="quote">🧾</span>),
+        menuItem('Kalkulator HPP', '/kalkulator-hpp', 'Kalkulator HPP', <span role="img" aria-label="kalkulator">🧮</span>),
         menuItem('Marketing', '/marketing', 'Marketing', <span role="img" aria-label="marketing">📣</span>),
         menuItem('CRM', '/crm', 'CRM', <BsPeopleFill />),
       ],

@@ -399,6 +399,47 @@ const Quote = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeId]);
 
+  // Dari Kalkulator HPP: /quote?hitungan=<id> (quote baru) atau /quote/<qid>?hitungan=<id>[&idx=n]
+  // (idx = terapkan ke item itu; tanpa idx = tambah item baru). Belum disimpan — user tekan Simpan.
+  const hitunganRef = useRef({ selesai: false, pending: null });
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const hid = qs.get('hitungan');
+    if (!hid || hitunganRef.current.selesai) return;
+    if (routeId ? form.id !== routeId : !tncCfg) return; // tunggu form/template siap
+    hitunganRef.current.selesai = true;
+    (async () => {
+      try {
+        const r = await fetch(`${baseUrl}/kalkulator-hpp/${hid}/untuk-quote`);
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.message);
+        const hitung = {
+          harga: formatRibuan(d.harga),
+          costing: CATEGORIES.reduce((a, c) => ({ ...a, [c]: formatRibuan((d.costing || {})[c]) }), {}),
+          costingRincian: d.costingRincian || {},
+          ...((d.lainRincian || []).length ? { lainRows: d.lainRincian.map((x) => ({ nominal: formatRibuan(x.nominal), ket: x.ket || '' })) } : {}),
+        };
+        const idxQs = qs.get('idx');
+        const idx = idxQs !== null ? Number(idxQs) : null;
+        if (routeId) {
+          setForm((f) => {
+            const items = [...(f.items || [])];
+            if (idx !== null && items[idx]) items[idx] = { ...items[idx], ...hitung, costingOpen: true };
+            else items.push({ ...emptyItem(), judul: d.judul || '', details: d.details || '', qty: d.qty || 1, images: (d.images || []).map((u) => ({ url: u })), ...hitung, costingOpen: true });
+            return { ...f, items };
+          });
+          fetch(`${baseUrl}/kalkulator-hpp/${hid}/dipakai-quote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quoteId: routeId }) }).catch(() => {});
+        } else {
+          openCreate();
+          setForm((f) => ({ ...f, items: [{ ...emptyItem(), judul: d.judul || '', details: d.details || '', qty: d.qty || 1, images: (d.images || []).map((u) => ({ url: u })), ...hitung, costingOpen: true }] }));
+          hitunganRef.current.pending = hid; // ditandai "dipakai" setelah quote pertama kali disimpan
+        }
+        alert('Hasil Kalkulator HPP sudah dimasukkan ke form. Periksa lalu tekan Simpan.');
+      } catch (e) { alert('Gagal mengambil hasil Kalkulator HPP: ' + e.message); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeId, form.id, tncCfg]);
+
   // ================= derived =================
   const subtotal = useMemo(
     () => form.items.reduce((a, it) => a + numParse(it.harga) * numParse(it.qty), 0),
@@ -729,6 +770,10 @@ const Quote = () => {
       const saved = await res.json();
       if (!res.ok) throw new Error(saved.message || 'Gagal simpan');
       setSaving(false);
+      if (hitunganRef.current.pending && saved.id) {
+        const hid = hitunganRef.current.pending; hitunganRef.current.pending = null;
+        fetch(`${baseUrl}/kalkulator-hpp/${hid}/dipakai-quote`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quoteId: saved.id }) }).catch(() => {});
+      }
       // refresh lists
       fetchFolders();
       try { setCustList(await (await fetch(`${baseUrl}/accounting/cust/get`)).json()); } catch (e) { /* ignore */ }
@@ -1342,6 +1387,11 @@ const Quote = () => {
               );
             })()}
 
+            {/* Kalkulator HPP: hitung costing item ini (quote harus tersimpan dulu) */}
+            <button style={{ ...btnGhost, width: '100%', marginTop: 8, textAlign: 'left' }} onClick={() => {
+              if (!form.id) { alert('Simpan quote dulu, lalu tekan Hitung HPP lagi.'); return; }
+              navigate(`/kalkulator-hpp/baru?quoteId=${form.id}&idx=${idx}`);
+            }}>🧮 Hitung HPP item ini (Kalkulator HPP)</button>
             {/* costing accordion */}
             <button style={{ ...btnGhost, width: '100%', marginTop: 8, textAlign: 'left' }} onClick={() => updateItem(idx, { costingOpen: !it.costingOpen })}>
               {it.costingOpen ? '▾' : '▸'} Costing (biaya per kategori) — masuk sebagai budget saat jadi Invoice{itemReal[idx] ? ' · Real dari SPK/Projects ditampilkan di bawah tiap kolom' : ''}

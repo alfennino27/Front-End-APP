@@ -32,6 +32,7 @@ const GROUPS = [
   {
     key: 'order', label: 'Order & Produksi', icon: '🛠️', items: [
       { key: 'Quote', label: 'Quote' },
+      { key: 'Kalkulator HPP', label: 'Kalkulator HPP', desc: 'Hitung HPP barang dari foto + deskripsi (AI, rumus, histori SPK), daftar harga bahan & rumus' },
       { key: 'Invoice', label: 'Invoice' },
       { key: 'Projects', label: 'Projects' },
       { key: 'Papan Order', label: 'Papan Order', desc: 'Progress semua order per customer + ringkasan chat WA (beta)' },

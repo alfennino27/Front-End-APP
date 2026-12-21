@@ -61,6 +61,7 @@ const ProductNewPage = lazyPage(() => import('./Pages/ProductNewPage'));
 const DesainProdukPage = lazyPage(() => import('./Pages/DesainProdukPage'));
 const HasilProduksiPage = lazyPage(() => import('./Pages/HasilProduksiPage'));
 const EtalasePage = lazyPage(() => import('./Pages/EtalasePage'));
+const KalkulatorHppPage = lazyPage(() => import('./Pages/KalkulatorHppPage'));
 const CategoryPage = lazyPage(() => import('./Pages/CategoryPage'));
 const TodoPage = lazyPage(() => import('./Pages/TodoPage'));
 const PapanOrderPage = lazyPage(() => import('./Pages/PapanOrderPage'));
@@ -138,6 +139,8 @@ function App() {
         <Route path="/desain" element={<DesainProdukPage />} />
         <Route path="/hasil-produksi" element={<HasilProduksiPage />} />
         <Route path="/etalase" element={<EtalasePage />} />
+        <Route path="/kalkulator-hpp" element={<KalkulatorHppPage />} />
+        <Route path="/kalkulator-hpp/:id" element={<KalkulatorHppPage />} />
         <Route path="/login" element={<Login />} />
         <Route path="/logout" element={<Logout />} />
         <Route path="/direct-login/:slug" element={<DirectLogin />} />

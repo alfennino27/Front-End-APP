@@ -536,7 +536,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     if (sheet.jenis === 'edukasi') {
       return Sheet({ children: <>
           <div style={{ fontSize: 18, fontWeight: 800 }}>🎓 Draft edukasi</div>
-          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px' }}>Utas edukasi (bahan, ukuran, perawatan, tips pesan custom). AI mencari ide, menulis utas, dan mengumpulkan foto ERP, foto internet & gambar AI. Tidak ikut ke website.</div>
+          <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px' }}>Utas edukasi (bahan, ukuran, perawatan, tips pesan custom). AI mencari ide, menulis utas, dan mengumpulkan foto ERP, foto internet & gambar AI. Tidak ikut ke website. AI juga membuat 1 draft edukasi otomatis tiap 2 hari (berhenti kalau sudah ada 5 yang belum disentuh).</div>
           <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
             <input id="topik-edu" placeholder="Tulis topik sendiri, mis. cara merawat meja marmer" onKeyDown={(e) => { if (e.key === 'Enter' && e.currentTarget.value.trim()) buatEdukasi({ topik: e.currentTarget.value }, 'edu-topik'); }} style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: 8, border: T.border, background: T.soft, color: T.text, fontSize: 16 }} />
             <button className="no-active" disabled={!!proses} style={btnSm('primary')} onClick={() => { const v = document.getElementById('topik-edu').value.trim(); if (v) buatEdukasi({ topik: v }, 'edu-topik'); }}>{proses === 'edu-topik' ? 'Menulis… (±40 dtk)' : 'Tulis'}</button>
@@ -600,7 +600,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
             <button className="no-active" style={btnSm('primary')} onClick={() => cariIdeEdukasi('')}>🎓 Draft edukasi</button>
           </div>
         </div>
-        <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>Draft cerita order dibuat otomatis saat semua item satu invoice selesai (Completed), customer disamarkan, dan ikut terbit di website. Draft edukasi dibuat lewat “🎓 Draft edukasi” dan hanya ke Threads.</div>
+        <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>Draft cerita order dibuat otomatis saat semua item satu invoice selesai (Completed), customer disamarkan, dan ikut terbit di website. Draft edukasi dibuat AI otomatis tiap 2 hari atau lewat “🎓 Draft edukasi”, dan hanya ke Threads.</div>
         {loading && !list.length ? <div style={{ textAlign: 'center', padding: 40, color: T.muted }}>Memuat…</div>
           : err ? <div style={{ ...card, color: '#a32d2d' }}>Gagal memuat: {err}</div>
             : !tampil.length ? <div style={{ textAlign: 'center', padding: '40px 20px', border: `1px dashed ${dark ? '#333' : '#ddd'}`, borderRadius: 12, color: T.muted }}>Belum ada draft di sini. Draft baru muncul otomatis saat ada invoice yang selesai, atau klik “＋ Buat dari invoice”.</div>
@@ -617,7 +617,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                           {f.length > 0 && <span style={{ position: 'absolute', bottom: 4, right: 4, fontSize: 10, background: 'rgba(0,0,0,.55)', color: '#fff', padding: '1px 5px', borderRadius: 4 }}>📷 {f.length}</span>}
                         </div>
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={d.status} />{d.jenis === 'edukasi' ? <span style={{ fontSize: 11, fontWeight: 700, color: dark ? '#c9b3ff' : '#5b3aa8' }}>🎓 Edukasi</span> : <span style={{ fontSize: 11, color: T.muted }}>{d.kode_invoice}</span>}</div>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}><Pill s={d.status} />{d.jenis === 'edukasi' ? <span style={{ fontSize: 11, fontWeight: 700, color: dark ? '#c9b3ff' : '#5b3aa8' }}>🎓 Edukasi{d.dibuat_oleh === 'otomatis' ? ' · 🤖 otomatis' : ''}</span> : <span style={{ fontSize: 11, color: T.muted }}>{d.kode_invoice}</span>}</div>
                           <div style={{ fontWeight: 700, lineHeight: 1.35, margin: '4px 0', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{esc(d.posts[0]?.t).split('\n')[0]}</div>
                           <div style={{ fontSize: 12, color: T.muted }}>🧾 {d.ringkas}</div>
                           <div style={{ fontSize: 12, color: T.muted, marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>

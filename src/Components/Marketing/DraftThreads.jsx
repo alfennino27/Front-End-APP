@@ -5,6 +5,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import useIsMobile from '../../Utils/useIsMobile';
+import { heicToJpegAll } from '../../Utils/heic';
 
 const SITE_URL = 'https://karyalogamfurniture.com';
 
@@ -239,7 +240,8 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     setProses('upload');
     try {
       const fd = new FormData();
-      daftar.slice(0, 10).forEach((f) => fd.append('files', f));
+      // HEIC (iPhone / app Foto Mac) → JPEG di browser dulu; server juga punya jaring pengaman
+      (await heicToJpegAll(daftar.slice(0, 10))).forEach((f) => fd.append('files', f));
       const j = await panggil(`/marketing/threads-draft/${ed.id}/foto`, { method: 'POST', body: fd });
       const idBaru = j.baru.map((f) => f.id);
       if (keIndex === null) {
@@ -431,7 +433,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
             })}
             <label style={{ aspectRatio: '1/1', borderRadius: 8, border: `2px dashed ${dark ? '#444' : '#ccc'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.muted, cursor: 'pointer', fontSize: 13, textAlign: 'center' }}>
               {proses === 'upload' ? 'Mengupload…' : isMobile ? '⬆️ Upload' : '⬆️ Upload / seret file ke sini'}
-              <input type="file" accept="image/*" multiple hidden onChange={(e) => uploadFoto(e.target.files)} />
+              <input type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => uploadFoto(e.target.files)} />
             </label>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>

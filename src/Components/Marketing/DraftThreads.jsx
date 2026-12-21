@@ -6,6 +6,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { getApiBaseUrl } from '../../Config/APIurl';
 import useIsMobile from '../../Utils/useIsMobile';
 
+const SITE_URL = 'https://karyalogamfurniture.com';
+
 const MAKS = 500;
 const STATUS = {
   baru: ['Draft baru', '#EAF3FB', '#1f6fbf', '#22304d', '#8fb4ff'],
@@ -208,10 +210,22 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       if (kotor) await simpan(true);
       const d = await panggil(`/marketing/threads-draft/${ed.id}/post`, { method: 'POST', body: JSON.stringify({ abaikan_peringatan: abaikan }) });
       ganti(d);
-      setPesan({ ok: true, t: '✅ Utas sudah terbit di Threads' });
+      setPesan(d.cerita_slug ? { ok: true, t: '✅ Utas sudah terbit di Threads dan website (Proyek)' } : { ok: false, t: `✅ Terbit di Threads, tapi belum masuk website: ${d.website_error || 'coba tombol Salin ke website'}` });
     } catch (e) {
       setPesan({ ok: false, t: e.message });
       try { const l = await panggil('/marketing/threads-draft'); setList(l); const x = l.find((y) => y.id === ed.id); if (x) setEd(x); } catch { /* abaikan */ }
+    }
+    setProses(null);
+  }
+  async function keWebsite() {
+    setProses('website'); setPesan(null);
+    try {
+      const r = await panggil(`/marketing/threads-draft/${ed.id}/ke-website`, { method: 'POST' });
+      ganti({ ...ed, cerita_id: r.cerita_id, cerita_slug: r.cerita_slug, website_error: null });
+      setPesan({ ok: true, t: r.ditautkan ? '🌐 Sudah ada cerita proyek untuk invoice ini, ditautkan' : '🌐 Sudah tampil di website (Proyek)' });
+    } catch (e) {
+      ganti({ ...ed, website_error: e.message });
+      setPesan({ ok: false, t: e.message });
     }
     setProses(null);
   }
@@ -524,6 +538,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
                           <div style={{ fontSize: 12, color: T.muted }}>🧾 {d.ringkas}</div>
                           <div style={{ fontSize: 12, color: T.muted, marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <span>🧵 {d.posts.length} post</span>
+                            {d.status === 'terbit' && <span title={d.cerita_slug ? 'Sudah di website' : 'Belum di website'}>{d.cerita_slug ? '🌐 web' : '🌐 belum di web'}</span>}
                             {d.status === 'terbit' ? <span>{d.statistik ? `👁 ${d.statistik.views.toLocaleString('id-ID')} views · ER ${String(d.statistik.er).replace('.', ',')}%` : 'statistik muncul setelah sync harian'} · terbit {String(d.terbit_at).slice(0, 10)}</span>
                               : d.status === 'tolak' ? <span>{d.alasan_tolak || ''}</span>
                                 : d.status === 'gagal' ? <span style={{ color: '#a32d2d' }}>⚠️ {String(d.error || '').slice(0, 80)}</span>
@@ -671,7 +686,17 @@ export default function DraftThreads({ dark, T, onJumlah }) {
             </div>
 
             {ed.status === 'terbit' ? (
-              <Flag ok>✅ Terbit {String(ed.terbit_at).slice(0, 16).replace('T', ' ')}{ed.permalink && <> — <a href={ed.permalink} target="_blank" rel="noreferrer">lihat di Threads ↗</a></>}</Flag>
+              <>
+                <Flag ok>✅ Terbit {String(ed.terbit_at).slice(0, 16).replace('T', ' ')}{ed.permalink && <> — <a href={ed.permalink} target="_blank" rel="noreferrer">lihat di Threads ↗</a></>}</Flag>
+                {ed.cerita_slug ? (
+                  <Flag ok>🌐 Tampil di website — <a href={`${SITE_URL}/proyek/${ed.cerita_slug}`} target="_blank" rel="noreferrer">lihat di Proyek ↗</a> · judul & isi bisa diedit di Dashboard website › Cerita Project</Flag>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 10 }}>
+                    {ed.website_error && <span style={{ fontSize: 12, color: '#a32d2d' }}>⚠️ {ed.website_error}</span>}
+                    <button className="no-active" disabled={!!proses} style={btn('green')} onClick={keWebsite}>{proses === 'website' ? 'Menyalin…' : '🌐 Salin ke website'}</button>
+                  </div>
+                )}
+              </>
             ) : (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end', marginTop: 14 }}>
                 <button className="no-active" disabled={!!proses} style={btn('danger')} onClick={tolak}>Tolak</button>

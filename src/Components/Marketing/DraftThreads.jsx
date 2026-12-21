@@ -90,6 +90,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
   const [lihat, setLihat] = useState(null); // lightbox: {list:[{url,label}], idx}
   const sentuhX = useRef(null);
   const [progres, setProgres] = useState(null); // {selesai,total,label} saat memposting (dari server)
+  const [liKotor, setLiKotor] = useState(false); // versi LinkedIn belum disimpan
   const [keywords, setKeywords] = useState([]); // index post yang sedang disorot saat drag
 
   const img = (u) => (u && u.startsWith('/') ? baseUrl + u : u);
@@ -138,7 +139,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     return () => { window.removeEventListener('dragover', cegah); window.removeEventListener('drop', cegah); window.removeEventListener('dragend', lepas); };
   }, [bukaId]);
 
-  const buka = (d) => { setBukaId(d.id); setEd(JSON.parse(JSON.stringify(d))); setKotor(false); setMView('edit'); setPesan(null); window.scrollTo(0, 0); };
+  const buka = (d) => { setBukaId(d.id); setEd(JSON.parse(JSON.stringify(d))); setKotor(false); setLiKotor(false); setMView('edit'); setPesan(null); window.scrollTo(0, 0); };
   const tutupEditor = () => {
     if (kotor && !window.confirm('Ada perubahan yang belum disimpan. Tetap keluar?')) return;
     setBukaId(null); setEd(null); muat();
@@ -374,6 +375,44 @@ export default function DraftThreads({ dark, T, onJumlah }) {
     } catch (e) { alert(e.message); }
     setProses(null);
   }
+  // ── Versi LinkedIn: utas → 1 post panjang + foto terbaik; salin & posting manual ──
+  const ubahLi = (patch) => { setEd((x) => ({ ...x, linkedin: { ...(x.linkedin || { teks: '', foto: [] }), ...patch } })); setLiKotor(true); };
+  async function buatLinkedin() {
+    if (ed.linkedin?.teks && !window.confirm('Tulis ulang versi LinkedIn? Teks LinkedIn saat ini akan diganti.')) return;
+    setProses('linkedin');
+    try {
+      if (kotor) await simpan(true);
+      const li = await panggil(`/marketing/threads-draft/${ed.id}/linkedin`, { method: 'POST' });
+      setEd((x) => ({ ...x, linkedin: li })); setLiKotor(false);
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
+  async function simpanLinkedin() {
+    setProses('linkedin-simpan');
+    try {
+      const li = await panggil(`/marketing/threads-draft/${ed.id}/linkedin`, { method: 'PUT', body: JSON.stringify({ teks: ed.linkedin?.teks || '', foto: ed.linkedin?.foto || [] }) });
+      setEd((x) => ({ ...x, linkedin: li })); setLiKotor(false);
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
+  async function salinLinkedin() {
+    try { await navigator.clipboard.writeText(ed.linkedin?.teks || ''); setPesan({ ok: true, t: '📋 Teks LinkedIn disalin. Tempel di LinkedIn, lalu tambahkan foto dari zip.' }); }
+    catch { alert('Gagal menyalin. Blok teksnya lalu salin manual.'); }
+  }
+  async function unduhFotoLinkedin() {
+    setProses('linkedin-zip');
+    try {
+      if (liKotor) await simpanLinkedin();
+      const r = await fetch(`${baseUrl}/marketing/threads-draft/${ed.id}/linkedin/foto.zip`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `Gagal (${r.status})`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `linkedin-${(ed.topik || ed.kode_invoice || 'foto').replace(/[^\w-]+/g, '-')}.zip`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { alert(e.message); }
+    setProses(null);
+  }
   async function bukaPilihInvoice(q = '') {
     setSheet({ jenis: 'invoice', q, rows: null });
     try { const rows = await panggil(`/marketing/threads-draft/invoice-selesai?q=${encodeURIComponent(q)}`); setSheet((s) => (s?.jenis === 'invoice' ? { ...s, rows } : s)); } catch (e) { setSheet((s) => ({ ...s, rows: [], err: e.message })); }
@@ -444,7 +483,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
       const nGrup = (g) => (ed.galeri || []).filter((f) => grupDari(f.sumber) === g).length;
       const tampilGaleri = (ed.galeri || []).filter((f) => !sheet.grup || grupDari(f.sumber) === sheet.grup);
       return Sheet({ children: <>
-          <div style={{ fontSize: 18, fontWeight: 800 }}>Pilih foto untuk post {sheet.i + 1}</div>
+          <div style={{ fontSize: 18, fontWeight: 800 }}>{sheet.i === 'li' ? 'Pilih foto untuk versi LinkedIn' : `Pilih foto untuk post ${sheet.i + 1}`}</div>
           <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 10px', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <span>{ed.jenis === 'edukasi' ? 'Foto katalog & Barang Jadi ERP yang cocok dengan topik, foto internet bebas lisensi, dan gambar AI. Bisa juga upload baru.' : 'Semua foto invoice ini: Barang Jadi, progres & balasan komentar, foto item, referensi, WhatsApp. Bisa juga upload baru.'}</span>
             <button className="no-active" disabled={!!proses} style={btnSm()} onClick={segarkanGaleri}>{proses === 'galeri' ? 'Memuat…' : '🔄 Tarik ulang foto dari ERP'}</button>
@@ -489,7 +528,7 @@ export default function DraftThreads({ dark, T, onJumlah }) {
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
             <button className="no-active" style={btn()} onClick={() => setSheet(null)}>Batal</button>
-            <button className="no-active" style={btn('primary')} onClick={() => { ubah((x) => { x.posts[sheet.i].f = [...x.posts[sheet.i].f, ...sel.filter((id) => !x.posts[sheet.i].f.includes(id))].slice(0, 10); }); setSheet(null); }}>Tambahkan {sel.length || ''} foto</button>
+            <button className="no-active" style={btn('primary')} onClick={() => { if (sheet.i === 'li') { const lama = ed.linkedin?.foto || []; ubahLi({ foto: [...lama, ...sel.filter((id) => !lama.includes(id))].slice(0, 20) }); } else ubah((x) => { x.posts[sheet.i].f = [...x.posts[sheet.i].f, ...sel.filter((id) => !x.posts[sheet.i].f.includes(id))].slice(0, 10); }); setSheet(null); }}>Tambahkan {sel.length || ''} foto</button>
           </div>
         </> });
     }
@@ -772,6 +811,35 @@ export default function DraftThreads({ dark, T, onJumlah }) {
               );
             })}
             {!kunci && <button className="no-active" style={btnSm()} onClick={() => ubah((x) => { x.posts.push({ t: '', f: [] }); })}>＋ Tambah post ke utas</button>}
+
+            <div style={{ ...card, padding: 12, marginBottom: 10, borderLeft: '4px solid #0a66c2' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <b>💼 Versi LinkedIn</b>
+                <button className="no-active" disabled={!!proses} style={btnSm(ed.linkedin?.teks ? undefined : 'primary')} onClick={buatLinkedin}>{proses === 'linkedin' ? 'Menulis… (±20 dtk)' : ed.linkedin?.teks ? '✨ Tulis ulang' : '✨ Buat versi LinkedIn'}</button>
+              </div>
+              <div style={{ fontSize: 12, color: T.muted, margin: '4px 0 8px' }}>Utas digabung jadi 1 post LinkedIn (nada profesional untuk pembaca B2B) + foto terbaik. Salin teks & unduh foto, lalu posting manual di LinkedIn. 2 baris pertama = yang terlihat sebelum “lihat lainnya”.</div>
+              {ed.linkedin?.teks !== undefined && ed.linkedin?.teks !== '' && (
+                <>
+                  <textarea value={ed.linkedin.teks} onChange={(e) => ubahLi({ teks: e.target.value.slice(0, 3000) })} rows={12} style={ta} />
+                  <div style={{ fontSize: 11, color: (ed.linkedin.teks || '').length > 3000 ? '#a32d2d' : T.muted, textAlign: 'right' }}>{(ed.linkedin.teks || '').length}/3000</div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0' }}>
+                    {(ed.linkedin.foto || []).map((fid, k) => galeri[fid] && (
+                      <div key={fid} style={{ width: 64, height: 64, borderRadius: 6, overflow: 'hidden', position: 'relative', background: dark ? '#2a2a2a' : '#eee' }}>
+                        <img src={img(galeri[fid].url)} alt="" loading="lazy" onClick={() => bukaLihat((ed.linkedin.foto || []).map((x) => galeri[x]), k)} style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }} />
+                        <span style={{ position: 'absolute', top: 2, left: 3, fontSize: 9, background: 'rgba(0,0,0,.6)', color: '#fff', padding: '0 4px', borderRadius: 3 }}>{k + 1}</span>
+                        <button className="no-active" title="Buang dari LinkedIn" onClick={() => ubahLi({ foto: ed.linkedin.foto.filter((x) => x !== fid) })} style={{ position: 'absolute', top: 2, right: 2, width: 18, height: 18, borderRadius: '50%', border: 'none', background: '#a32d2d', color: '#fff', fontSize: 11, lineHeight: '18px', padding: 0, cursor: 'pointer' }}>×</button>
+                      </div>
+                    ))}
+                    <button className="no-active" title="Tambah foto" onClick={() => setSheet({ jenis: 'foto', i: 'li', sel: [] })} style={{ width: 64, height: 64, borderRadius: 6, border: `2px dashed ${dark ? '#444' : '#ccc'}`, background: 'none', color: T.muted, fontSize: 22, cursor: 'pointer' }}>＋</button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {liKotor && <button className="no-active" disabled={!!proses} style={btnSm()} onClick={simpanLinkedin}>{proses === 'linkedin-simpan' ? 'Menyimpan…' : '💾 Simpan'}</button>}
+                    <button className="no-active" style={btnSm()} onClick={salinLinkedin}>📋 Salin teks</button>
+                    <button className="no-active" disabled={!!proses || !(ed.linkedin.foto || []).length} style={btnSm('primary')} onClick={unduhFotoLinkedin}>{proses === 'linkedin-zip' ? 'Menyiapkan…' : `⬇️ Unduh foto (${(ed.linkedin.foto || []).length})`}</button>
+                  </div>
+                </>
+              )}
+            </div>
 
             <div style={{ marginTop: 14 }}>
               {flags.length ? flags.map((f) => <Flag key={f}>⚠️ {f}</Flag>) : <Flag ok>🔒 Cek privasi lolos: tidak ada nama customer, harga, alamat, atau nomor telepon.</Flag>}

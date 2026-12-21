@@ -329,6 +329,13 @@ function Detail({ doc, ubah, aksi, busy, s, th, isMobile, wrap, bahan, navigate,
         </button>
       </div>
 
+      {(doc.catatanAgen || []).map((c) => (
+        <div key={c.sumber} style={{ ...s.card, fontSize: 14 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>🤖 Catatan {c.sumber === 'codex' ? 'Codex' : c.sumber === 'claude' ? 'Claude' : c.sumber} <span style={{ fontSize: 11, color: th.muted, fontWeight: 400 }}>{String(c.waktu || '').slice(0, 16).replace('T', ' ')}</span></div>
+          <div style={{ whiteSpace: 'pre-wrap' }}>{c.teks}</div>
+        </div>
+      ))}
+
       {/* Kategori */}
       {(doc.kategori || []).map((k) => <KartuKategori key={k.nama} {...{ k, setKat, s, th, isMobile, bahan, ubah }} />)}
 
@@ -471,7 +478,17 @@ function KartuKategori({ k, setKat, s, th, isMobile, bahan, ubah }) {
             {u.rentang && u.rentang[0] ? `Rentang ${rp(u.rentang[0])} – ${rp(u.rentang[1])} · ` : ''}keyakinan {u.keyakinan}<br />{u.alasan}
           </div>
         )}
-        {(k.usulanAgen || []).map((g, i) => <div key={i} style={{ fontSize: 13, marginTop: 4 }}>🤖 {g.sumber}: <b>{rp(g.nilai)}</b> — {g.alasan}</div>)}
+        {(k.usulanAgen || []).map((g, i) => (
+          <div key={i} style={{ fontSize: 13, marginTop: 8, borderTop: `1px dashed ${th.border}`, paddingTop: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ flex: 1 }}>🤖 <b>{g.sumber === 'codex' ? 'Codex' : g.sumber === 'claude' ? 'Claude' : g.sumber}</b>{g.rentang && g.rentang[0] ? ` · ${rp(g.rentang[0])}–${rp(g.rentang[1])}` : ''} <span style={{ color: th.muted, fontSize: 11 }}>{String(g.waktu || '').slice(0, 10)}</span></span>
+              <b>{rp(g.nilai)}</b>
+              <button style={{ ...s.ghost, padding: '4px 8px', fontSize: 12 }} onClick={() => setKat(k.nama, (x) => ({ ...x, koreksi: { nilai: g.nilai, alasan: `Ikut usulan ${g.sumber}: ${String(g.alasan || '').slice(0, 200)}` } }))}>Pakai angka ini</button>
+            </div>
+            <div style={{ color: th.muted }}>{g.alasan}</div>
+            {(g.rincian || []).map((r, j) => <div key={j} style={{ fontSize: 12, color: th.muted }}>• {r.nama} = {rp(r.qty * r.harga)}</div>)}
+          </div>
+        ))}
       </div>
 
       {/* 4. Koreksi */}

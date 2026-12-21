@@ -1,6 +1,6 @@
 # Kalkulator HPP — Spesifikasi (DRAF, menunggu persetujuan owner)
 
-Tanggal: 2026-12-22 · Status: F1 LIVE 2026-12-22 (backend VPS + frontend di-push)
+Tanggal: 2026-12-22 · Status: F1 + F2 LIVE 2026-12-22
 
 ## 1. Masalah
 Customer minta penawaran → owner menghitung HPP dengan (a) tanya harga ke tiap pengrajin, atau (b) kira-kira manual, yang sering meleset. Skill costing di Claude Chat tidak punya data histori ERP dan tidak bisa menyimpan daftar harga bahan.
@@ -106,3 +106,9 @@ Usulan AI yang menimbang histori jauh lebih dekat, dan secara default nilai fina
 - **Rangka sofa/jok**: tanpa rumus kubikasi (opsi Kayu `rangka`), angka dari histori + AI.
 - **Repo harga bahan** semua kategori (Besi, Kayu, Jok, Finishing, Marmer, Kaca, Rotan, Fiber, Veneer, Hardware, Lainnya), diisi owner. AI membacanya saat memberi usulan.
 - **Finishing & Jok**: SPK kebanyakan hanya tenaga, jadi histori memakai **biaya estimasi** per unit (`Projects.estimasi<Cat>`, tenaga + bahan).
+
+## 14. F2 LIVE (2026-12-22): akses Codex & Claude
+- API `/kalkulator-agent/*` (blok API AGEN di `routes/kalkulatorHpp/kalkulatorHpp.js`), token `KLF_KALKULATOR_TOKEN` (`.env` VPS + `costing/.env.costing`), header `X-KLF-Agen: codex|claude`. Masuk allowlist `authGate`.
+- Bisa: baca panduan (rumus aktif), hitungan, foto, repo harga, rumus, histori, item SPK, pelajaran; jalankan mesin rumus; kirim `usulanAgen` per kategori (+ `kategoriBaru`) & catatan; buat draf hitungan. Tidak bisa: ubah harga/rumus/koreksi/final.
+- Satu CLI `costing/hpp.mjs` (Codex: folder `costing/` + `AGENTS.md`, panduan `MULAI-DI-SINI.md`; Claude: skill `/hitung-harga`, `KLF_AGEN=claude`).
+- Halaman: usulan Codex/Claude tampil per kategori + tombol **Pakai angka ini** (→ koreksi owner) + kartu catatan agen.

@@ -36,6 +36,30 @@ function bulanMundur(akhir, n) {
 }
 const bulanIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
 
+// ── Periode tab Threads ──
+const PERIODE = [['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan'], ['90', '90 hari'], ['bebas', 'Pilih tanggal'], ['12', '12 bulan']];
+const hariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const geser = (t, n) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
+const selisihHari = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
+const lblTgl = (t) => `${+t.slice(8)} ${NAMA_BLN[+t.slice(5, 7) - 1]}`;
+const lblRentang = (a, b) => (a === b ? lblTgl(a) : `${lblTgl(a)}${a.slice(0, 4) !== b.slice(0, 4) ? ` ${a.slice(0, 4)}` : ''} – ${lblTgl(b)}`);
+// Rentang + pembandingnya: bulan → tanggal yang sama di bulan sebelumnya; lainnya → sejumlah hari yang sama tepat sebelumnya.
+function rentangPeriode(periode, bulan, bebas) {
+  const kini = hariIni();
+  if (periode === 'bulan') {
+    const akhir = (b) => { const [y, m] = b.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+    const lalu = bulanMundur(bulan, 2)[1];
+    const berjalan = bulan === kini.slice(0, 7);
+    const samaTgl = `${lalu}-${kini.slice(8)}`;
+    return { dari: `${bulan}-01`, sampai: berjalan ? kini : akhir(bulan), dari2: `${lalu}-01`, sampai2: berjalan && samaTgl < akhir(lalu) ? samaTgl : akhir(lalu) };
+  }
+  const dari = periode === 'bebas' ? bebas.dari : geser(kini, 1 - Number(periode));
+  const sampai = periode === 'bebas' ? bebas.sampai : kini;
+  if (!dari || !sampai || dari > sampai) return null;
+  const n = selisihHari(dari, sampai) + 1;
+  return { dari, sampai, dari2: geser(dari, -n), sampai2: geser(dari, -1) };
+}
+
 // Perubahan vs bulan lalu. abs = selisih poin (persen/posisi), lowerBetter = makin kecil makin baik.
 function Delta({ cur, prev, abs, lowerBetter, unit = '' }) {
   if (cur == null || prev == null) return <span style={{ color: '#999', fontWeight: 700 }}>—</span>;
@@ -105,6 +129,13 @@ export default function Marketing() {
   const [sort, setSort] = useState({});
   const [jmlDraft, setJmlDraft] = useState(0);
 
+  const [periode, setPeriode] = useState(() => { try { const p = localStorage.getItem('marketing.threads.periode'); return PERIODE.some(([k]) => k === p) ? p : '30'; } catch { return '30'; } });
+  const [bebas, setBebas] = useState(() => ({ dari: geser(hariIni(), -13), sampai: hariIni() }));
+  const [analisa, setAnalisa] = useState(null);
+  const [errAnalisa, setErrAnalisa] = useState(null);
+  const rentang = useMemo(() => (periode === '12' ? null : rentangPeriode(periode, bulan, bebas)), [periode, bulan, bebas]);
+  useEffect(() => { try { localStorage.setItem('marketing.threads.periode', periode); } catch { /* abaikan */ } }, [periode]);
+
   const T = {
     card: dark ? '#1e1e2e' : '#fff', border: dark ? '1px solid #333' : '1px solid #e8e8e8', text: dark ? 'white' : '#1a1a1a',
     muted: dark ? '#aaa' : '#666', soft: dark ? '#252535' : '#fafafa', row: dark ? '#2a2a2a' : '#f0f0f0',
@@ -122,6 +153,16 @@ export default function Marketing() {
     setLoading(false);
   }, [baseUrl, bulan]);
   useEffect(() => { muat(); }, [muat]);
+  useEffect(() => {
+    if (tab !== 'threads' || !rentang) return undefined;
+    let batal = false;
+    setErrAnalisa(null);
+    fetch(`${baseUrl}/marketing/threads-analisa?${new URLSearchParams(rentang)}`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`); return j; })
+      .then((j) => { if (!batal) setAnalisa(j); })
+      .catch((e) => { if (!batal) { setAnalisa(null); setErrAnalisa(e.message); } });
+    return () => { batal = true; };
+  }, [baseUrl, tab, rentang, data]);
   // Kembali dari login TikTok (callback server → /marketing?tiktok=ok|gagal: …)
   const [infoTiktok, setInfoTiktok] = useState(null);
   useEffect(() => {
@@ -268,6 +309,42 @@ export default function Marketing() {
   const cfgLinkedin = useMemo(() => cfgSosmed('linkedin'), [cfgSosmed]);
   const cfgInstagram = useMemo(() => cfgSosmed('instagram'), [cfgSosmed]);
   const cfgTiktok = useMemo(() => cfgSosmed('tiktok'), [cfgSosmed]);
+
+  // Threads harian: batang = views per hari (per minggu bila > 100 hari), titik = hari ada post baru
+  const cfgHarian = useMemo(() => {
+    if (!analisa) return null;
+    const { dari, sampai, harian, posts } = analisa;
+    const total = selisihHari(dari, sampai) + 1;
+    const lebar = total > 100 ? 7 : 1;
+    const views = new Map(harian.map((h) => [h.tanggal, h.views]));
+    const ember = [];
+    for (let i = 0; i < total; i += lebar) {
+      const a = geser(dari, i);
+      const b = geser(dari, Math.min(i + lebar, total) - 1);
+      let v = null;
+      for (let t = a; t <= b; t = geser(t, 1)) if (views.get(t) != null) v = (v || 0) + views.get(t);
+      ember.push({ a, b, v, posts: posts.filter((p) => p.tanggal >= a && p.tanggal <= b) });
+    }
+    const warna = dark ? '#8fb4ff' : WARNA.navy;
+    return {
+      type: 'bar',
+      data: { labels: ember.map((e) => lblRentang(e.a, e.b)), datasets: [
+        { type: 'line', label: 'Ada post baru', data: ember.map((e) => (e.posts.length ? e.v || 0 : null)), showLine: false, pointStyle: 'circle', pointRadius: 5, pointHoverRadius: 7, borderColor: T.card, borderWidth: 2, backgroundColor: WARNA.orange, clip: false },
+        { type: 'bar', label: lebar === 7 ? 'Views per minggu' : 'Views per hari', data: ember.map((e) => e.v), backgroundColor: `${warna}99`, borderRadius: 3 },
+      ] },
+      options: {
+        ...baseOpt,
+        layout: { padding: { top: 8 } },
+        plugins: { ...baseOpt.plugins,
+          legend: { ...baseOpt.plugins.legend, labels: { ...baseOpt.plugins.legend.labels, usePointStyle: true } },
+          tooltip: { filter: (i) => i.dataset.type === 'bar', callbacks: { afterBody: (it) => {
+            const e = ember[it[0]?.dataIndex];
+            return e?.posts.length ? ['', ...e.posts.map((p) => `• ${p.judul.replace(/\s+/g, ' ').slice(0, 45)}… (${fmt(p.views)} views)`)] : [];
+          } } } },
+        scales: { x: { ...sumbu, grid: { display: false }, ticks: { ...sumbu.ticks, maxRotation: 0, autoSkipPadding: 14 } }, y: { ...sumbu, beginAtZero: true, ticks: { ...sumbu.ticks, precision: 0, callback: (v) => fmtK(v) } } },
+      },
+    };
+  }, [analisa, dark, baseOpt, sumbu, T.card]);
 
   // ── VIEW: Ringkasan ─────────────────────────────────────────────────────────
   const KartuChannel = ({ ch, rows, kosong }) => (
@@ -475,10 +552,49 @@ export default function Marketing() {
   };
 
   // ── VIEW: Threads / LinkedIn ────────────────────────────────────────────────
+  const pilihPeriode = () => {
+    const tgl = { fontSize: 16, padding: '8px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text, colorScheme: dark ? 'dark' : 'light', minWidth: 0 };
+    return (
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {PERIODE.map(([k, l]) => (
+            <button key={k} onClick={() => setPeriode(k)} aria-pressed={periode === k} className="no-active" style={{ border: periode === k ? `1px solid ${WARNA.navy}` : T.border, background: periode === k ? WARNA.navy : T.card, color: periode === k ? '#fff' : T.text, borderRadius: 20, padding: '9px 14px', fontSize: 13, fontWeight: periode === k ? 700 : 500, cursor: 'pointer' }}>{k === 'bulan' ? lblPanjang(bulan) : l}</button>
+          ))}
+        </div>
+        {periode === 'bebas' && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+            <input type="date" aria-label="Dari tanggal" value={bebas.dari} max={hariIni()} onChange={(e) => setBebas({ ...bebas, dari: e.target.value })} style={tgl} />
+            <span style={{ color: T.muted }}>s/d</span>
+            <input type="date" aria-label="Sampai tanggal" value={bebas.sampai} max={hariIni()} onChange={(e) => setBebas({ ...bebas, sampai: e.target.value })} style={tgl} />
+            {!rentang && <span style={{ fontSize: 12, color: WARNA.red }}>Tanggal awal harus sebelum tanggal akhir.</span>}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const kpiHarian = () => {
+    if (errAnalisa) return <Note>Gagal memuat analisa: {errAnalisa}</Note>;
+    if (!analisa) return <Note>Memuat…</Note>;
+    const r = analisa.ringkas; const l = analisa.lalu;
+    const vs = <span> vs {lblRentang(analisa.dari2, analisa.sampai2)}</span>;
+    return (
+      <div style={grid(150)}>
+        <Kpi l="Views" v={fmt(r.views)} d={<><Delta cur={r.views} prev={l.views} />{vs}</>} warna={T.navy} hl />
+        <Kpi l="Rata-rata views per post" v={fmt(r.views_per_post)} d={<><Delta cur={r.views_per_post} prev={l.views_per_post} />{vs}</>} warna={WARNA.orange} />
+        <Kpi l="Engagement rate" v={pctTxt(r.er)} d={<><Delta cur={r.er} prev={l.er} abs unit=" poin" />{vs}</>} warna={WARNA.purple} />
+        <Kpi l="Interaksi" v={fmt(r.interactions)} d={<><Delta cur={r.interactions} prev={l.interactions} />{vs}</>} warna={WARNA.blue} />
+        <Kpi l="Post" v={fmt(r.posts)} d={<>sebelumnya {fmt(l.posts)} post</>} />
+        <Kpi l="Follower" v={fmt(r.followers)} d={<><Delta cur={r.followers} prev={l.followers} />{vs}</>} warna={WARNA.green} />
+      </div>
+    );
+  };
+
   const vSosmed = (ch) => {
     const isLi = ch === 'linkedin';
     const d = B[ch]?.[bulan]; const dp = B[ch]?.[prev];
-    const posts = data?.posts?.[ch] || [];
+    const harian = ch === 'threads' && periode !== '12'; // mode periode harian (khusus Threads)
+    const posts = (harian ? analisa?.posts : data?.posts?.[ch]) || [];
+    const judulPeriode = harian ? (rentang ? lblRentang(rentang.dari, rentang.sampai) : '') : lblPanjang(bulan);
     const k = kon[ch] || {};
     const belumAda = isLi ? !k.last_sync : !k.punya_token;
     const kolom = isLi ? [['reactions', 'Reaksi'], ['comments', 'Komentar'], ['shares', 'Repost'], ['clicks', 'Klik']] : [['likes', 'Like'], ['replies', 'Reply'], ['reposts', 'Repost'], ['shares', 'Share']];
@@ -489,7 +605,8 @@ export default function Marketing() {
     return (
       <>
         <SumberInfo ch={ch} jenis={isLi ? 'csv' : 'api'} extra={uploadBtn} />
-        {d ? (
+        {!isLi && pilihPeriode()}
+        {harian ? kpiHarian() : d ? (
           <div style={grid(150)}>
             <Kpi l={isLi ? 'Impresi' : 'Views'} v={fmt(d.views)} d={<><Delta cur={d.views} prev={dp?.views} />{vsLalu}</>} warna={T.navy} hl />
             <Kpi l="Engagement rate" v={pctTxt(d.er)} d={<><Delta cur={d.er} prev={dp?.er} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
@@ -501,11 +618,15 @@ export default function Marketing() {
               : <Kpi l="Follower" v={fmt(d.followers)} d={<><Delta cur={d.followers} prev={dp?.followers} />{vsLalu} · {d.posts} post</>} warna={WARNA.green} />}
           </div>
         ) : <Note>Belum ada data di {lblPanjang(bulan)}.</Note>}
-        <Note style={{ marginTop: 10 }}>Engagement rate = ({isLi ? 'reaksi + komentar + repost' : 'like + reply + repost + share'}) ÷ {isLi ? 'impresi' : 'views'}. Rumus sama di semua channel supaya bisa dibandingkan.{!isLi && ' Views & interaksi dihitung dari post yang diposting di bulan itu (total sampai hari ini).'}</Note>
-        <Sec>Tren 12 bulan</Sec>
-        <div style={card}><Grafik config={isLi ? cfgLinkedin : cfgThreads} /></div>
+        {harian ? <Note style={{ marginTop: 10 }}>
+          <b>Views</b> = semua views akun di periode ini, termasuk post lama dan sambungan utas. <b>Interaksi, engagement rate &amp; rata-rata views</b> dihitung dari post yang diposting di periode ini. Reply hanya dari orang lain; sambungan utas kita sendiri tidak dihitung. Hari versi Threads berganti sekitar jam 14–15 WIB, jadi views post pagi bisa masuk ke batang sehari sebelumnya.
+        </Note> : <Note style={{ marginTop: 10 }}>Engagement rate = ({isLi ? 'reaksi + komentar + repost' : 'like + reply + repost + share'}) ÷ {isLi ? 'impresi' : 'views'}. Rumus sama di semua channel supaya bisa dibandingkan.{!isLi && ' Views & interaksi dihitung dari post yang diposting di bulan itu (total sampai hari ini). Reply dari akun sendiri tidak dihitung.'}</Note>}
+        <Sec>{harian ? `Views harian · ${judulPeriode}` : 'Tren 12 bulan'}</Sec>
+        <div style={card}>{harian
+          ? (cfgHarian ? <Grafik config={cfgHarian} tinggi={280} /> : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 40 }}>{errAnalisa ? 'Data tidak bisa dimuat.' : 'Memuat…'}</div>)
+          : <Grafik config={isLi ? cfgLinkedin : cfgThreads} />}</div>
         {top.length > 0 && <>
-          <Sec>🏆 Top 3 {lblPanjang(bulan)}</Sec>
+          <Sec>🏆 Top 3 · {judulPeriode}</Sec>
           <div style={grid(240)}>
             {top.map((p, n) => (
               <div key={p.post_id} style={{ ...card, borderLeft: `4px solid ${['#EF9F27', '#9aa4b1', '#b87333'][n]}` }}>
@@ -519,7 +640,7 @@ export default function Marketing() {
             ))}
           </div>
         </>}
-        <Sec kanan={<span style={{ fontSize: 11, color: T.muted, fontWeight: 400 }}>🏆 ≥ 1,8× median views · ⚠️ ≤ ½ median</span>}>Semua post {lblPanjang(bulan)} ({posts.length})</Sec>
+        <Sec kanan={<span style={{ fontSize: 11, color: T.muted, fontWeight: 400 }}>🏆 ≥ 1,8× median views · ⚠️ ≤ ½ median</span>}>Semua post · {judulPeriode} ({posts.length})</Sec>
         <div style={{ ...card, overflowX: 'auto' }}>
           {posts.length ? (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -533,7 +654,7 @@ export default function Marketing() {
                   <tr key={p.post_id}>
                     <td style={{ ...td, textAlign: 'left', minWidth: 200, maxWidth: 380, lineHeight: 1.35 }}>
                       {p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer" style={{ color: T.text, textDecoration: 'none' }}>{p.judul}</a> : p.judul}
-                      <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>{p.tanggal}</div>
+                      <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>{p.tanggal}{p.waktu ? ` · ${new Date(p.waktu).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB` : ''}</div>
                     </td>
                     <td style={td}><Tag jenis={labelKonten(p, posts)} dark={dark} /></td>
                     <td style={{ ...td, fontWeight: 700 }}>{fmt(p.views)}</td>
@@ -543,7 +664,7 @@ export default function Marketing() {
                 ))}
               </tbody>
             </table>
-          ) : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 20 }}>Belum ada post di bulan ini.</div>}
+          ) : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 20 }}>Belum ada post di {harian ? 'periode' : 'bulan'} ini.</div>}
         </div>
       </>
     );
@@ -671,7 +792,7 @@ export default function Marketing() {
           <div style={{ fontSize: 12, color: T.muted }}>Kinerja channel organik &amp; iklan, dibandingkan bulan ke bulan</div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <select value={bulan} onChange={(e) => setBulan(e.target.value)} style={{ fontSize: 14, padding: '8px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text }}>
+          <select value={bulan} onChange={(e) => { setBulan(e.target.value); if (tab === 'threads' && periode !== '12') setPeriode('bulan'); }} style={{ fontSize: 14, padding: '8px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text }}>
             {pilihanBulan.map((m) => <option key={m} value={m}>{lblPanjang(m)}{m === bulanIni() ? ' (berjalan)' : ''}</option>)}
           </select>
           <button onClick={() => setShowKoneksi(true)} className="no-active" style={{ fontSize: 14, padding: '8px 12px', borderRadius: 8, border: T.border, background: T.card, color: T.text, cursor: 'pointer' }}>⚙️ Koneksi</button>

@@ -36,7 +36,7 @@ function bulanMundur(akhir, n) {
 }
 const bulanIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
 
-// ── Periode tab Threads ──
+// ── Periode (berlaku untuk semua tab kecuali Draft Threads) ──
 const PERIODE = [['7', '7 hari'], ['30', '30 hari'], ['bulan', 'Bulan'], ['90', '90 hari'], ['bebas', 'Pilih tanggal'], ['12', '12 bulan']];
 const hariIni = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const geser = (t, n) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
@@ -129,12 +129,13 @@ export default function Marketing() {
   const [sort, setSort] = useState({});
   const [jmlDraft, setJmlDraft] = useState(0);
 
-  const [periode, setPeriode] = useState(() => { try { const p = localStorage.getItem('marketing.threads.periode'); return PERIODE.some(([k]) => k === p) ? p : '30'; } catch { return '30'; } });
+  const [periode, setPeriode] = useState(() => { try { const p = localStorage.getItem('marketing.periode'); return PERIODE.some(([k]) => k === p) ? p : '30'; } catch { return '30'; } });
   const [bebas, setBebas] = useState(() => ({ dari: geser(hariIni(), -13), sampai: hariIni() }));
   const [analisa, setAnalisa] = useState(null);
   const [errAnalisa, setErrAnalisa] = useState(null);
+  const [seoRentang, setSeoRentang] = useState(null); // {rows} | {err} | null = memuat
   const rentang = useMemo(() => (periode === '12' ? null : rentangPeriode(periode, bulan, bebas)), [periode, bulan, bebas]);
-  useEffect(() => { try { localStorage.setItem('marketing.threads.periode', periode); } catch { /* abaikan */ } }, [periode]);
+  useEffect(() => { try { localStorage.setItem('marketing.periode', periode); } catch { /* abaikan */ } }, [periode]);
 
   const T = {
     card: dark ? '#1e1e2e' : '#fff', border: dark ? '1px solid #333' : '1px solid #e8e8e8', text: dark ? 'white' : '#1a1a1a',
@@ -154,13 +155,24 @@ export default function Marketing() {
   }, [baseUrl, bulan]);
   useEffect(() => { muat(); }, [muat]);
   useEffect(() => {
-    if (tab !== 'threads' || !rentang) return undefined;
+    if (!rentang) return undefined;
     let batal = false;
-    setErrAnalisa(null);
-    fetch(`${baseUrl}/marketing/threads-analisa?${new URLSearchParams(rentang)}`)
+    setErrAnalisa(null); setAnalisa(null);
+    fetch(`${baseUrl}/marketing/analisa?${new URLSearchParams(rentang)}`)
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`); return j; })
       .then((j) => { if (!batal) setAnalisa(j); })
-      .catch((e) => { if (!batal) { setAnalisa(null); setErrAnalisa(e.message); } });
+      .catch((e) => { if (!batal) setErrAnalisa(e.message); });
+    return () => { batal = true; };
+  }, [baseUrl, rentang, data]);
+  // Kata kunci rentang bebas diambil langsung dari Google, jadi hanya saat tab SEO dibuka
+  useEffect(() => {
+    if (tab !== 'seo' || !rentang) return undefined;
+    let batal = false;
+    setSeoRentang(null);
+    fetch(`${baseUrl}/marketing/analisa-seo?${new URLSearchParams(rentang)}`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.message || `HTTP ${r.status}`); return j; })
+      .then((j) => { if (!batal) setSeoRentang({ rows: j }); })
+      .catch((e) => { if (!batal) setSeoRentang({ err: e.message }); });
     return () => { batal = true; };
   }, [baseUrl, tab, rentang, data]);
   // Kembali dari login TikTok (callback server → /marketing?tiktok=ok|gagal: …)
@@ -182,9 +194,43 @@ export default function Marketing() {
 
   const pilihanBulan = useMemo(() => bulanMundur(bulanIni(), 16), []);
   const prev = useMemo(() => bulanMundur(bulan, 2)[1], [bulan]);
-  const B = data?.bulanan || {};
-  const ms = data?.bulanList || [];
   const kon = data?.koneksi || {};
+  // Satu bentuk data untuk dua mode: K = periode ini, P = pembanding, deret = titik-titik grafik/tabel.
+  const harian = periode !== '12';
+  const judulPeriode = harian ? (rentang ? lblRentang(rentang.dari, rentang.sampai) : '') : lblPanjang(bulan);
+  const { K, P, deret, lebar } = useMemo(() => {
+    const chs = ['seo', 'website', 'threads', 'instagram', 'tiktok', 'linkedin', 'ads'];
+    const per = (fn) => Object.fromEntries(chs.map((ch) => [ch, fn(ch)]));
+    if (!harian) {
+      const bl = data?.bulanan || {};
+      const list = data?.bulanList || [];
+      return { K: per((ch) => bl[ch]?.[bulan]), P: per((ch) => bl[ch]?.[prev]), lebar: 0, deret: list.map((m) => ({ label: lbl(m), aktif: m === bulan, o: per((ch) => bl[ch]?.[m]) })) };
+    }
+    if (!analisa) return { K: {}, P: {}, deret: [], lebar: 1 };
+    const C = analisa.channel;
+    const total = selisihHari(analisa.dari, analisa.sampai) + 1;
+    const w = total > 100 ? 7 : 1; // rentang panjang → per minggu
+    const titik = [];
+    for (let i = 0; i < total; i += w) {
+      const a = geser(analisa.dari, i);
+      const b = geser(analisa.dari, Math.min(i + w, total) - 1);
+      titik.push({
+        label: lblRentang(a, b),
+        o: per((ch) => {
+          let o;
+          for (let t = a; t <= b; t = geser(t, 1)) {
+            const h = C[ch]?.harian?.[t];
+            if (h) { o = o || {}; for (const [k, v] of Object.entries(h)) o[k] = (o[k] || 0) + (v || 0); }
+          }
+          return o;
+        }),
+        posts: Object.fromEntries(['threads', 'instagram', 'tiktok', 'linkedin'].map((ch) => [ch, (C[ch]?.posts || []).filter((p) => p.tanggal >= a && p.tanggal <= b)])),
+      });
+    }
+    return { K: per((ch) => C[ch]?.ringkas), P: per((ch) => C[ch]?.lalu), deret: titik, lebar: w };
+  }, [harian, data, analisa, bulan, prev]);
+  const judulTren = harian ? `Per ${lebar === 7 ? 'minggu' : 'hari'} · ${judulPeriode}` : 'Tren 12 bulan';
+  const postsCh = (ch) => (harian ? analisa?.channel?.[ch]?.posts : data?.posts?.[ch]) || [];
 
   // ── komponen kecil ──────────────────────────────────────────────────────────
   const card = { background: T.card, border: T.border, borderRadius: 12, padding: 16 };
@@ -204,7 +250,7 @@ export default function Marketing() {
   const Note = ({ children, style }) => (
     <div style={{ fontSize: 12, color: T.muted, background: T.soft, border: `1px dashed ${dark ? '#333' : '#ddd'}`, borderRadius: 10, padding: '10px 12px', lineHeight: 1.5, ...style }}>{children}</div>
   );
-  const vsLalu = <span> vs {lbl(prev)}</span>;
+  const vsLalu = <span> vs {harian ? (rentang ? lblRentang(rentang.dari2, rentang.sampai2) : '') : lbl(prev)}</span>;
   const Seg = ({ opsi, nilai, onPilih }) => (
     <div style={{ display: 'inline-flex', border: T.border, borderRadius: 8, overflow: 'hidden' }}>
       {opsi.map(([k, l]) => (
@@ -252,85 +298,69 @@ export default function Marketing() {
     responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
     plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, color: dark ? '#aaa' : '#666' } } },
   }), [dark]);
-  const sumbu = useMemo(() => ({ ticks: { color: dark ? '#aaa' : '#666' }, grid: { color: dark ? '#2a2a2a' : '#eee' } }), [dark]);
+  const sumbu = useMemo(() => ({ ticks: { color: dark ? '#aaa' : '#666', maxRotation: 0, autoSkipPadding: 14 }, grid: { color: dark ? '#2a2a2a' : '#eee' } }), [dark]);
 
   const cfgRingkasan = useMemo(() => ({
     type: 'bar',
-    data: { labels: ms.map(lbl), datasets: [
-      { label: 'Google (impresi)', data: ms.map((m) => B.seo?.[m]?.impressions || 0), backgroundColor: CH.seo.warna, stack: 's' },
-      { label: 'Threads (views)', data: ms.map((m) => B.threads?.[m]?.views || 0), backgroundColor: dark ? '#cfcfcf' : '#333', stack: 's' },
-      { label: 'LinkedIn (impresi)', data: ms.map((m) => B.linkedin?.[m]?.views || 0), backgroundColor: '#0A66C2aa', stack: 's' },
-      { label: 'Instagram (views)', data: ms.map((m) => B.instagram?.[m]?.views || 0), backgroundColor: CH.instagram.warna, stack: 's' },
-      { label: 'TikTok (views)', data: ms.map((m) => B.tiktok?.[m]?.views || 0), backgroundColor: CH.tiktok.warna, stack: 's' },
+    data: { labels: deret.map((x) => x.label), datasets: [
+      { label: 'Google (impresi)', data: deret.map((x) => x.o.seo?.impressions || 0), backgroundColor: CH.seo.warna, stack: 's' },
+      { label: 'Threads (views)', data: deret.map((x) => x.o.threads?.views || 0), backgroundColor: dark ? '#cfcfcf' : '#333', stack: 's' },
+      { label: 'LinkedIn (impresi)', data: deret.map((x) => x.o.linkedin?.views || 0), backgroundColor: '#0A66C2aa', stack: 's' },
+      { label: 'Instagram (views)', data: deret.map((x) => x.o.instagram?.views || 0), backgroundColor: CH.instagram.warna, stack: 's' },
+      { label: 'TikTok (views)', data: deret.map((x) => x.o.tiktok?.views || 0), backgroundColor: CH.tiktok.warna, stack: 's' },
     ] },
     options: { ...baseOpt, scales: { x: { ...sumbu, stacked: true, grid: { display: false } }, y: { ...sumbu, stacked: true, ticks: { ...sumbu.ticks, callback: (v) => fmtK(v) } } } },
-  }), [ms, B, dark, baseOpt, sumbu]);
+  }), [deret, dark, baseOpt, sumbu]);
 
-  const jangkauan = useCallback((m) => (B.seo?.[m]?.impressions || 0) + (B.threads?.[m]?.views || 0) + (B.linkedin?.[m]?.views || 0) + (B.instagram?.[m]?.views || 0) + (B.tiktok?.[m]?.views || 0), [B]);
-  const interaksi = (m) => (B.threads?.[m]?.interactions || 0) + (B.linkedin?.[m]?.interactions || 0) + (B.instagram?.[m]?.interactions || 0) + (B.tiktok?.[m]?.interactions || 0);
-  const klik = (m) => (B.seo?.[m]?.clicks || 0) + (B.linkedin?.[m]?.clicks || 0);
-  const follower = (m) => {
-    const v = [B.threads?.[m]?.followers, B.instagram?.[m]?.followers, B.tiktok?.[m]?.followers];
+  // o = objek per channel (K, P, atau satu titik deret)
+  const jangkauan = (o) => (o.seo?.impressions || 0) + (o.threads?.views || 0) + (o.linkedin?.views || 0) + (o.instagram?.views || 0) + (o.tiktok?.views || 0);
+  const interaksi = (o) => (o.threads?.interactions || 0) + (o.linkedin?.interactions || 0) + (o.instagram?.interactions || 0) + (o.tiktok?.interactions || 0);
+  const klik = (o) => (o.seo?.clicks || 0) + (o.linkedin?.clicks || 0);
+  const follower = (o) => {
+    const v = [o.threads?.followers, o.instagram?.followers, o.tiktok?.followers];
     return v.every((x) => x == null) ? null : v.reduce((t, x) => t + (x || 0), 0);
   };
 
   const cfgOA = useMemo(() => ({
     type: 'line',
-    data: { labels: ms.map(lbl), datasets: [
-      { label: 'Organik (jangkauan)', data: ms.map(jangkauan), borderColor: WARNA.green, backgroundColor: '#63992222', fill: true, tension: 0.3 },
-      { label: 'Iklan Meta (impresi)', data: ms.map((m) => B.ads?.[m]?.impressions || 0), borderColor: WARNA.meta, backgroundColor: '#1877F222', fill: true, tension: 0.3 },
+    data: { labels: deret.map((x) => x.label), datasets: [
+      { label: 'Organik (jangkauan)', data: deret.map((x) => jangkauan(x.o)), borderColor: WARNA.green, backgroundColor: '#63992222', fill: true, tension: 0.3 },
+      { label: 'Iklan Meta (impresi)', data: deret.map((x) => x.o.ads?.impressions || 0), borderColor: WARNA.meta, backgroundColor: '#1877F222', fill: true, tension: 0.3 },
     ] },
     options: { ...baseOpt, scales: { x: { ...sumbu, grid: { display: false } }, y: { ...sumbu, ticks: { ...sumbu.ticks, callback: (v) => fmtK(v) } } } },
-  }), [ms, B, baseOpt, sumbu, jangkauan]);
+  }), [deret, baseOpt, sumbu]);
 
   const cfgSeo = useMemo(() => ({
     type: 'bar',
-    data: { labels: ms.map(lbl), datasets: [
-      { type: 'bar', label: 'Impresi', data: ms.map((m) => B.seo?.[m]?.impressions || 0), backgroundColor: '#378ADD55', yAxisID: 'y' },
-      { type: 'line', label: 'Klik', data: ms.map((m) => B.seo?.[m]?.clicks || 0), borderColor: dark ? '#8fb4ff' : WARNA.navy, backgroundColor: dark ? '#8fb4ff' : WARNA.navy, yAxisID: 'y1', tension: 0.3 },
-      { type: 'line', label: 'Pengunjung website', data: ms.map((m) => B.website?.[m]?.visitors || 0), borderColor: WARNA.green, backgroundColor: WARNA.green, yAxisID: 'y1', tension: 0.3, borderDash: [4, 4] },
+    data: { labels: deret.map((x) => x.label), datasets: [
+      { type: 'bar', label: 'Impresi', data: deret.map((x) => x.o.seo?.impressions ?? null), backgroundColor: '#378ADD55', yAxisID: 'y' },
+      { type: 'line', label: 'Klik', data: deret.map((x) => x.o.seo?.clicks ?? null), borderColor: dark ? '#8fb4ff' : WARNA.navy, backgroundColor: dark ? '#8fb4ff' : WARNA.navy, yAxisID: 'y1', tension: 0.3 },
+      { type: 'line', label: 'Pengunjung website', data: deret.map((x) => x.o.website?.visitors ?? null), borderColor: WARNA.green, backgroundColor: WARNA.green, yAxisID: 'y1', tension: 0.3, borderDash: [4, 4] },
     ] },
     options: { ...baseOpt, scales: { x: { ...sumbu, grid: { display: false } }, y: { ...sumbu, ticks: { ...sumbu.ticks, callback: (v) => fmtK(v) } }, y1: { ...sumbu, position: 'right', grid: { display: false } } } },
-  }), [ms, B, dark, baseOpt, sumbu]);
+  }), [deret, dark, baseOpt, sumbu]);
 
-  const cfgSosmed = useCallback((ch) => {
+  const cfgSosmed = (ch) => {
     const warna = ch === 'threads' ? (dark ? '#e0e0e0' : '#1a1a1a') : CH[ch].warna;
-    const list = ms.filter((m) => B[ch]?.[m]);
+    const list = deret.filter((x) => x.o[ch]);
     return {
       type: 'bar',
-      data: { labels: list.map(lbl), datasets: [
-        { type: 'bar', label: ch === 'linkedin' ? 'Impresi' : 'Views', data: list.map((m) => B[ch][m].views || 0), backgroundColor: `${warna}66`, yAxisID: 'y' },
-        { type: 'line', label: 'Engagement rate %', data: list.map((m) => B[ch][m].er || 0), borderColor: WARNA.purple, backgroundColor: WARNA.purple, yAxisID: 'y1', tension: 0.3 },
+      data: { labels: list.map((x) => x.label), datasets: [
+        { type: 'bar', label: ch === 'linkedin' ? 'Impresi' : 'Views', data: list.map((x) => x.o[ch].views || 0), backgroundColor: `${warna}66`, yAxisID: 'y' },
+        { type: 'line', label: 'Engagement rate %', data: list.map((x) => x.o[ch].er || 0), borderColor: WARNA.purple, backgroundColor: WARNA.purple, yAxisID: 'y1', tension: 0.3 },
       ] },
       options: { ...baseOpt, scales: { x: { ...sumbu, grid: { display: false } }, y: { ...sumbu, ticks: { ...sumbu.ticks, callback: (v) => fmtK(v) } }, y1: { ...sumbu, position: 'right', grid: { display: false }, ticks: { ...sumbu.ticks, callback: (v) => `${v}%` } } } },
     };
-  }, [ms, B, dark, baseOpt, sumbu]);
-  const cfgThreads = useMemo(() => cfgSosmed('threads'), [cfgSosmed]);
-  const cfgLinkedin = useMemo(() => cfgSosmed('linkedin'), [cfgSosmed]);
-  const cfgInstagram = useMemo(() => cfgSosmed('instagram'), [cfgSosmed]);
-  const cfgTiktok = useMemo(() => cfgSosmed('tiktok'), [cfgSosmed]);
-
-  // Threads harian: batang = views per hari (per minggu bila > 100 hari), titik = hari ada post baru
-  const cfgHarian = useMemo(() => {
-    if (!analisa) return null;
-    const { dari, sampai, harian, posts } = analisa;
-    const total = selisihHari(dari, sampai) + 1;
-    const lebar = total > 100 ? 7 : 1;
-    const views = new Map(harian.map((h) => [h.tanggal, h.views]));
-    const ember = [];
-    for (let i = 0; i < total; i += lebar) {
-      const a = geser(dari, i);
-      const b = geser(dari, Math.min(i + lebar, total) - 1);
-      let v = null;
-      for (let t = a; t <= b; t = geser(t, 1)) if (views.get(t) != null) v = (v || 0) + views.get(t);
-      ember.push({ a, b, v, posts: posts.filter((p) => p.tanggal >= a && p.tanggal <= b) });
-    }
-    const warna = dark ? '#8fb4ff' : WARNA.navy;
+  };
+  // Sosmed harian: batang = views per hari/minggu, titik oranye = ada post baru
+  const cfgHarian = (ch) => {
+    const warna = ch === 'threads' ? (dark ? '#8fb4ff' : WARNA.navy) : CH[ch].warna;
+    const namaViews = ch === 'linkedin' ? 'Impresi' : 'Views';
     return {
       type: 'bar',
-      data: { labels: ember.map((e) => lblRentang(e.a, e.b)), datasets: [
-        { type: 'line', label: 'Ada post baru', data: ember.map((e) => (e.posts.length ? e.v || 0 : null)), showLine: false, pointStyle: 'circle', pointRadius: 5, pointHoverRadius: 7, borderColor: T.card, borderWidth: 2, backgroundColor: WARNA.orange, clip: false },
-        { type: 'bar', label: lebar === 7 ? 'Views per minggu' : 'Views per hari', data: ember.map((e) => e.v), backgroundColor: `${warna}99`, borderRadius: 3 },
+      data: { labels: deret.map((x) => x.label), datasets: [
+        { type: 'line', label: 'Ada post baru', data: deret.map((x) => (x.posts[ch].length ? x.o[ch]?.views || 0 : null)), showLine: false, pointStyle: 'circle', pointRadius: 5, pointHoverRadius: 7, borderColor: T.card, borderWidth: 2, backgroundColor: WARNA.orange, clip: false },
+        { type: 'bar', label: `${namaViews} per ${lebar === 7 ? 'minggu' : 'hari'}`, data: deret.map((x) => x.o[ch]?.views ?? null), backgroundColor: `${warna}99`, borderRadius: 3 },
       ] },
       options: {
         ...baseOpt,
@@ -338,13 +368,34 @@ export default function Marketing() {
         plugins: { ...baseOpt.plugins,
           legend: { ...baseOpt.plugins.legend, labels: { ...baseOpt.plugins.legend.labels, usePointStyle: true } },
           tooltip: { filter: (i) => i.dataset.type === 'bar', callbacks: { afterBody: (it) => {
-            const e = ember[it[0]?.dataIndex];
-            return e?.posts.length ? ['', ...e.posts.map((p) => `• ${p.judul.replace(/\s+/g, ' ').slice(0, 45)}… (${fmt(p.views)} views)`)] : [];
+            const ps = deret[it[0]?.dataIndex]?.posts[ch] || [];
+            return ps.length ? ['', ...ps.slice(0, 6).map((p) => `• ${p.judul.replace(/\s+/g, ' ').slice(0, 45)}… (${fmt(p.views)} views)`), ...(ps.length > 6 ? [`+ ${ps.length - 6} post lain`] : [])] : [];
           } } } },
-        scales: { x: { ...sumbu, grid: { display: false }, ticks: { ...sumbu.ticks, maxRotation: 0, autoSkipPadding: 14 } }, y: { ...sumbu, beginAtZero: true, ticks: { ...sumbu.ticks, precision: 0, callback: (v) => fmtK(v) } } },
+        scales: { x: { ...sumbu, grid: { display: false } }, y: { ...sumbu, beginAtZero: true, ticks: { ...sumbu.ticks, precision: 0, callback: (v) => fmtK(v) } } },
       },
     };
-  }, [analisa, dark, baseOpt, sumbu, T.card]);
+  };
+  // Hanya grafik sosmed di tab yang sedang dibuka
+  const cfgCh = useMemo(() => {
+    if (!['threads', 'instagram', 'tiktok', 'linkedin'].includes(tab)) return null;
+    return harian ? cfgHarian(tab) : cfgSosmed(tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, harian, deret, lebar, dark, baseOpt, sumbu]);
+  const catatanHarian = (ch) => {
+    const nama = CH[ch].nama;
+    const akun = analisa?.channel?.[ch]?.dari_akun;
+    const v = ch === 'linkedin' ? 'Impresi' : 'Views';
+    return (
+      <Note style={{ marginTop: 10 }}>
+        {akun
+          ? <><b>{v}</b> = semua {v.toLowerCase()} akun di periode ini, termasuk dari post lama{ch === 'threads' ? ' dan sambungan utas' : ch === 'instagram' ? ' dan story; iklan tidak dihitung' : ''}. </>
+          : <><b>{v}</b> dihitung dari post yang diposting di periode ini dan ditaruh di tanggal postingnya, karena {nama} belum memberi angka per hari. </>}
+        {ch === 'linkedin' && akun ? '' : 'Interaksi, engagement rate & rata-rata views dihitung dari post yang diposting di periode ini. '}
+        {ch === 'threads' && 'Reply hanya dari orang lain; sambungan utas kita sendiri tidak dihitung. '}
+        {akun && (ch === 'threads' || ch === 'instagram') && `Hari versi ${nama} berganti sekitar jam 14–15 WIB, jadi views post pagi bisa masuk ke batang sehari sebelumnya.`}
+      </Note>
+    );
+  };
 
   // ── VIEW: Ringkasan ─────────────────────────────────────────────────────────
   const KartuChannel = ({ ch, rows, kosong }) => (
@@ -368,22 +419,22 @@ export default function Marketing() {
   );
 
   const vRingkasan = () => {
-    const s = B.seo?.[bulan]; const sp = B.seo?.[prev];
-    const t = B.threads?.[bulan]; const tp = B.threads?.[prev];
-    const l = B.linkedin?.[bulan]; const lp = B.linkedin?.[prev];
-    const i = B.instagram?.[bulan]; const ip = B.instagram?.[prev];
-    const adaPrev = (fn) => (ms.includes(prev) ? fn(prev) : null);
+    const s = K.seo; const sp = P.seo;
+    const t = K.threads; const tp = P.threads;
+    const l = K.linkedin; const lp = P.linkedin;
+    const i = K.instagram; const ip = P.instagram;
+    const adaPrev = (fn) => (Object.values(P).some(Boolean) ? fn(P) : null);
     return (
       <>
         <div style={grid(150)}>
-          <Kpi l="Total Jangkauan Organik" v={fmtK(jangkauan(bulan))} d={<><Delta cur={jangkauan(bulan)} prev={adaPrev(jangkauan)} />{vsLalu}</>} warna={T.navy} hl />
-          <Kpi l="Total Interaksi" v={fmtK(interaksi(bulan))} d={<><Delta cur={interaksi(bulan)} prev={adaPrev(interaksi)} />{vsLalu}</>} warna={WARNA.purple} />
-          <Kpi l="Klik ke Website" v={fmt(klik(bulan))} d={<><Delta cur={klik(bulan)} prev={adaPrev(klik)} />{vsLalu}</>} warna={WARNA.blue} />
-          <Kpi l="Follower Threads + IG + TikTok" v={fmt(follower(bulan))} d={<><Delta cur={follower(bulan)} prev={follower(prev)} />{vsLalu}</>} warna={WARNA.green} />
+          <Kpi l="Total Jangkauan Organik" v={fmtK(jangkauan(K))} d={<><Delta cur={jangkauan(K)} prev={adaPrev(jangkauan)} />{vsLalu}</>} warna={T.navy} hl />
+          <Kpi l="Total Interaksi" v={fmtK(interaksi(K))} d={<><Delta cur={interaksi(K)} prev={adaPrev(interaksi)} />{vsLalu}</>} warna={WARNA.purple} />
+          <Kpi l="Klik ke Website" v={fmt(klik(K))} d={<><Delta cur={klik(K)} prev={adaPrev(klik)} />{vsLalu}</>} warna={WARNA.blue} />
+          <Kpi l="Follower Threads + IG + TikTok" v={fmt(follower(K))} d={<><Delta cur={follower(K)} prev={follower(P)} />{vsLalu}</>} warna={WARNA.green} />
         </div>
-        <Note style={{ marginTop: 10 }}>Jangkauan organik = impresi Google + views Threads + impresi LinkedIn + views Instagram + views TikTok. Klik = klik dari Google + klik LinkedIn. Threads, Instagram & TikTok dihitung dari konten yang diposting di bulan itu.</Note>
+        <Note style={{ marginTop: 10 }}>Jangkauan organik = impresi Google + views Threads + impresi LinkedIn + views Instagram + views TikTok. Klik = klik dari Google + klik LinkedIn. {harian ? 'Views Threads & Instagram = semua views akun di periode ini (Instagram tanpa iklan); interaksi dari konten yang diposting di periode ini.' : 'Threads, Instagram & TikTok dihitung dari konten yang diposting di bulan itu.'}</Note>
 
-        <Sec kanan={<span style={{ fontSize: 12, color: T.muted, fontWeight: 400 }}>klik kartu untuk detail</span>}>Per channel — {lblPanjang(bulan)}</Sec>
+        <Sec kanan={<span style={{ fontSize: 12, color: T.muted, fontWeight: 400 }}>klik kartu untuk detail</span>}>Per channel — {judulPeriode}</Sec>
         <div style={grid(300)}>
           <KartuChannel ch="seo" kosong={!s && 'Belum ada data. Hubungkan Search Console di ⚙️ Koneksi.'} rows={s ? [
             ['Impresi Google', fmtK(s.impressions), <Delta cur={s.impressions} prev={sp?.impressions} />],
@@ -391,51 +442,51 @@ export default function Marketing() {
             ['CTR', pctTxt(s.ctr), <Delta cur={s.ctr} prev={sp?.ctr} abs unit=" poin" />],
             ['Posisi rata-rata', koma(s.position), <Delta cur={s.position} prev={sp?.position} abs lowerBetter />],
           ] : []} />
-          <KartuChannel ch="threads" kosong={!t && 'Belum ada data bulan ini.'} rows={t ? [
+          <KartuChannel ch="threads" kosong={!t && 'Belum ada data periode ini.'} rows={t ? [
             ['Views', fmtK(t.views), <Delta cur={t.views} prev={tp?.views} />],
             ['Engagement rate', pctTxt(t.er), <Delta cur={t.er} prev={tp?.er} abs unit=" poin" />],
             ['Interaksi', fmt(t.interactions), <Delta cur={t.interactions} prev={tp?.interactions} />],
             ['Follower', fmt(t.followers), <Delta cur={t.followers} prev={tp?.followers} />],
           ] : []} />
-          <KartuChannel ch="linkedin" kosong={!l && 'Belum ada data bulan ini. Upload export LinkedIn di ⚙️ Koneksi.'} rows={l ? [
+          <KartuChannel ch="linkedin" kosong={!l && 'Belum ada data periode ini. Upload export LinkedIn di ⚙️ Koneksi.'} rows={l ? [
             ['Impresi', fmtK(l.views), <Delta cur={l.views} prev={lp?.views} />],
             ['CTR', pctTxt(l.ctr), <Delta cur={l.ctr} prev={lp?.ctr} abs unit=" poin" />],
             ['Engagement rate', pctTxt(l.er), <Delta cur={l.er} prev={lp?.er} abs unit=" poin" />],
             ['Follower baru', fmt(l.followers_gained), <Delta cur={l.followers_gained} prev={lp?.followers_gained} />],
           ] : []} />
-          <KartuChannel ch="instagram" kosong={!i && 'Belum ada data bulan ini.'} rows={i ? [
+          <KartuChannel ch="instagram" kosong={!i && 'Belum ada data periode ini.'} rows={i ? [
             ['Views', fmtK(i.views), <Delta cur={i.views} prev={ip?.views} />],
             ['Reach', fmtK(i.reach), <Delta cur={i.reach} prev={ip?.reach} />],
             ['Engagement rate', pctTxt(i.er), <Delta cur={i.er} prev={ip?.er} abs unit=" poin" />],
             ['Follower', fmt(i.followers), <Delta cur={i.followers} prev={ip?.followers} />],
           ] : []} />
-          <KartuChannel ch="tiktok" kosong={!B.tiktok?.[bulan] && (kon.tiktok?.punya_token ? 'Belum ada video bulan ini.' : 'Belum terhubung — hubungkan akun TikTok di ⚙️ Koneksi.')} rows={B.tiktok?.[bulan] ? [
-            ['Views', fmtK(B.tiktok[bulan].views), <Delta cur={B.tiktok[bulan].views} prev={B.tiktok?.[prev]?.views} />],
-            ['Engagement rate', pctTxt(B.tiktok[bulan].er), <Delta cur={B.tiktok[bulan].er} prev={B.tiktok?.[prev]?.er} abs unit=" poin" />],
-            ['Video', fmt(B.tiktok[bulan].posts), <Delta cur={B.tiktok[bulan].posts} prev={B.tiktok?.[prev]?.posts} />],
-            ['Follower', fmt(B.tiktok[bulan].followers), <Delta cur={B.tiktok[bulan].followers} prev={B.tiktok?.[prev]?.followers} />],
+          <KartuChannel ch="tiktok" kosong={!K.tiktok && (kon.tiktok?.punya_token ? 'Belum ada video periode ini.' : 'Belum terhubung — hubungkan akun TikTok di ⚙️ Koneksi.')} rows={K.tiktok ? [
+            ['Views', fmtK(K.tiktok.views), <Delta cur={K.tiktok.views} prev={P.tiktok?.views} />],
+            ['Engagement rate', pctTxt(K.tiktok.er), <Delta cur={K.tiktok.er} prev={P.tiktok?.er} abs unit=" poin" />],
+            ['Video', fmt(K.tiktok.posts), <Delta cur={K.tiktok.posts} prev={P.tiktok?.posts} />],
+            ['Follower', fmt(K.tiktok.followers), <Delta cur={K.tiktok.followers} prev={P.tiktok?.followers} />],
           ] : []} />
         </div>
 
-        <Sec>Tren 12 bulan — jangkauan per channel</Sec>
+        <Sec>{judulTren} — jangkauan per channel</Sec>
         <div style={card}><Grafik config={cfgRingkasan} /></div>
 
-        <Sec>Tabel perbandingan bulanan</Sec>
-        <div style={{ ...card, overflowX: 'auto' }}>
+        <Sec>Tabel perbandingan {harian ? (lebar === 7 ? 'mingguan' : 'harian') : 'bulanan'}</Sec>
+        <div style={{ ...card, overflow: 'auto', maxHeight: harian ? 460 : undefined }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr>{['Bulan', 'Impresi Google', 'Klik Google', 'Views Threads', 'Impresi LinkedIn', 'Views IG', 'Views TikTok', 'Total', 'vs bln lalu'].map((h, k) => <th key={h} style={{ ...th, textAlign: k ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
+            <thead><tr>{[harian ? 'Tanggal' : 'Bulan', 'Impresi Google', 'Klik Google', 'Views Threads', 'Impresi LinkedIn', 'Views IG', 'Views TikTok', 'Total', harian ? 'vs sebelumnya' : 'vs bln lalu'].map((h, k) => <th key={h} style={{ ...th, textAlign: k ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
             <tbody>
-              {[...ms].reverse().map((m, k, arr) => (
-                <tr key={m} style={{ background: m === bulan ? T.hl : '' }}>
-                  <td style={{ ...td, textAlign: 'left', fontWeight: 700 }}>{lbl(m)}</td>
-                  <td style={td}>{fmt(B.seo?.[m]?.impressions)}</td>
-                  <td style={td}>{fmt(B.seo?.[m]?.clicks)}</td>
-                  <td style={td}>{fmt(B.threads?.[m]?.views)}</td>
-                  <td style={td}>{fmt(B.linkedin?.[m]?.views)}</td>
-                  <td style={td}>{fmt(B.instagram?.[m]?.views)}</td>
-                  <td style={td}>{fmt(B.tiktok?.[m]?.views)}</td>
-                  <td style={{ ...td, fontWeight: 700 }}>{fmt(jangkauan(m))}</td>
-                  <td style={td}>{arr[k + 1] ? <Delta cur={jangkauan(m)} prev={jangkauan(arr[k + 1])} /> : '—'}</td>
+              {[...deret].reverse().map((x, k, arr) => (
+                <tr key={x.label} style={{ background: x.aktif ? T.hl : '' }}>
+                  <td style={{ ...td, textAlign: 'left', fontWeight: 700, whiteSpace: 'nowrap' }}>{x.label}</td>
+                  <td style={td}>{fmt(x.o.seo?.impressions)}</td>
+                  <td style={td}>{fmt(x.o.seo?.clicks)}</td>
+                  <td style={td}>{fmt(x.o.threads?.views)}</td>
+                  <td style={td}>{fmt(x.o.linkedin?.views)}</td>
+                  <td style={td}>{fmt(x.o.instagram?.views)}</td>
+                  <td style={td}>{fmt(x.o.tiktok?.views)}</td>
+                  <td style={{ ...td, fontWeight: 700 }}>{fmt(jangkauan(x.o))}</td>
+                  <td style={td}>{arr[k + 1] ? <Delta cur={jangkauan(x.o)} prev={jangkauan(arr[k + 1].o)} /> : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -447,9 +498,9 @@ export default function Marketing() {
 
   // ── VIEW: Organik vs Ads ────────────────────────────────────────────────────
   const vOrgAds = () => {
-    const o = { imp: jangkauan(bulan), klik: klik(bulan), inter: interaksi(bulan) };
-    const op = { imp: jangkauan(prev), klik: klik(prev), inter: interaksi(prev) };
-    const a = B.ads?.[bulan] || {}; const ap = B.ads?.[prev] || {};
+    const o = { imp: jangkauan(K), klik: klik(K), inter: interaksi(K) };
+    const op = { imp: jangkauan(P), klik: klik(P), inter: interaksi(P) };
+    const a = K.ads || {}; const ap = P.ads || {};
     const total = o.imp + (a.impressions || 0);
     const Row = ({ l, v, d }) => (
       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${T.row}`, fontSize: 13, gap: 8 }}>
@@ -464,7 +515,7 @@ export default function Marketing() {
           <Kpi l="Porsi organik" v={total ? `${Math.round((o.imp / total) * 100)}%` : '—'} d="dari total jangkauan" warna={T.navy} hl />
           <Kpi l="Spend iklan" v={fmtRp(a.spend)} d={<><Delta cur={a.spend} prev={ap.spend} lowerBetter />{vsLalu}</>} warna={WARNA.orange} />
         </div>
-        <Sec>{lblPanjang(bulan)} — berdampingan</Sec>
+        <Sec>{judulPeriode} — berdampingan</Sec>
         <div style={grid(280)}>
           <div style={card}>
             <h3 style={{ margin: '0 0 10px', fontSize: 14, color: WARNA.green }}>🌱 Organik</h3>
@@ -483,7 +534,7 @@ export default function Marketing() {
             <Row l="Spend" v={fmtRp(a.spend)} />
           </div>
         </div>
-        <Sec>Tren 12 bulan</Sec>
+        <Sec>{judulTren}</Sec>
         <div style={card}><Grafik config={cfgOA} /></div>
         <Note style={{ marginTop: 12 }}>Angka iklan hanya dibaca dari data Meta Ads di CRM (tidak ada input dobel, CRM tidak diubah). ROAS, lead &amp; deal tetap dilihat di menu <b>CRM</b>.</Note>
       </>
@@ -492,9 +543,9 @@ export default function Marketing() {
 
   // ── VIEW: Website & SEO ─────────────────────────────────────────────────────
   const vSeo = () => {
-    const s = B.seo?.[bulan]; const sp = B.seo?.[prev];
-    const w = B.website?.[bulan] || {}; const wp = B.website?.[prev];
-    const rows = urut(`seo-${seoDim}`, data?.seo_rows?.[seoDim] || [], 'clicks');
+    const s = K.seo; const sp = P.seo;
+    const w = K.website || {}; const wp = P.website;
+    const rows = urut(`seo-${seoDim}`, (harian ? seoRentang?.rows : data?.seo_rows)?.[seoDim] || [], 'clicks');
     return (
       <>
         <SumberInfo ch="seo" />
@@ -506,17 +557,17 @@ export default function Marketing() {
             <Kpi l="CTR" v={pctTxt(s.ctr)} d={<><Delta cur={s.ctr} prev={sp?.ctr} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
             <Kpi l="Posisi rata-rata" v={koma(s.position)} d={<><Delta cur={s.position} prev={sp?.position} abs lowerBetter /> <span>(makin kecil makin baik)</span></>} warna={WARNA.orange} />
           </div>
-        ) : <Kosong ch="seo" pesan={kon.seo?.punya_service_account ? 'Belum ada data Search Console untuk bulan ini' : 'Search Console belum dihubungkan'} />}
+        ) : <Kosong ch="seo" pesan={kon.seo?.punya_service_account ? 'Belum ada data Search Console untuk periode ini' : 'Search Console belum dihubungkan'} />}
         <Sec>🌐 Pengunjung website</Sec>
         <div style={grid(150)}>
           <Kpi l="Pengunjung" v={fmt(w.visitors || 0)} d={<><Delta cur={w.visitors} prev={wp?.visitors} />{vsLalu}</>} warna={WARNA.green} />
           <Kpi l="Halaman dilihat" v={fmt(w.pageviews || 0)} d={<><Delta cur={w.pageviews} prev={wp?.pageviews} />{vsLalu}</>} />
-          <Kpi l="Artikel terbit" v={fmt(w.artikel || 0)} d="bulan ini" />
+          <Kpi l="Artikel terbit" v={fmt(w.artikel || 0)} d={harian ? 'periode ini' : 'bulan ini'} />
           <Kpi l="Klik tombol WA" v={fmt(w.wa_click || 0)} d={<><Delta cur={w.wa_click} prev={wp?.wa_click} />{vsLalu}</>} />
         </div>
-        <Sec>Tren 12 bulan</Sec>
+        <Sec>{judulTren}</Sec>
         <div style={card}><Grafik config={cfgSeo} /></div>
-        <Sec kanan={<Seg opsi={[['query', 'Kata kunci'], ['page', 'Halaman / artikel']]} nilai={seoDim} onPilih={setSeoDim} />}>Detail {lblPanjang(bulan)}</Sec>
+        <Sec kanan={<Seg opsi={[['query', 'Kata kunci'], ['page', 'Halaman / artikel']]} nilai={seoDim} onPilih={setSeoDim} />}>Detail {judulPeriode}</Sec>
         <div style={{ ...card, overflowX: 'auto' }}>
           {rows.length ? (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -526,7 +577,7 @@ export default function Marketing() {
                 <ThSort id={`seo-${seoDim}`} k="clicks">Klik</ThSort>
                 <ThSort id={`seo-${seoDim}`} k="ctr">CTR</ThSort>
                 <ThSort id={`seo-${seoDim}`} k="position">Posisi</ThSort>
-                <th style={th}>{seoDim === 'query' ? 'Posisi vs bln lalu' : 'Klik vs bln lalu'}</th>
+                <th style={th}>{seoDim === 'query' ? `Posisi vs ${harian ? 'sebelumnya' : 'bln lalu'}` : `Klik vs ${harian ? 'sebelumnya' : 'bln lalu'}`}</th>
               </tr></thead>
               <tbody>
                 {rows.map((r) => (
@@ -544,7 +595,7 @@ export default function Marketing() {
                 ))}
               </tbody>
             </table>
-          ) : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 20 }}>Belum ada data kata kunci/halaman untuk bulan ini.</div>}
+          ) : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 20 }}>{harian && !seoRentang ? 'Mengambil data dari Google…' : harian && seoRentang.err ? `Gagal: ${seoRentang.err}` : 'Belum ada data kata kunci/halaman untuk periode ini.'}</div>}
         </div>
         <Note style={{ marginTop: 12 }}>💡 Kata kunci dengan impresi tinggi tapi posisi 8–20 = peluang: perbaiki/tambah artikel supaya naik ke halaman 1. Data Search Console telat ±2–3 hari.</Note>
       </>
@@ -572,29 +623,24 @@ export default function Marketing() {
       </div>
     );
   };
-  const kpiHarian = () => {
-    if (errAnalisa) return <Note>Gagal memuat analisa: {errAnalisa}</Note>;
-    if (!analisa) return <Note>Memuat…</Note>;
-    const r = analisa.ringkas; const l = analisa.lalu;
-    const vs = <span> vs {lblRentang(analisa.dari2, analisa.sampai2)}</span>;
-    return (
-      <div style={grid(150)}>
-        <Kpi l="Views" v={fmt(r.views)} d={<><Delta cur={r.views} prev={l.views} />{vs}</>} warna={T.navy} hl />
-        <Kpi l="Rata-rata views per post" v={fmt(r.views_per_post)} d={<><Delta cur={r.views_per_post} prev={l.views_per_post} />{vs}</>} warna={WARNA.orange} />
-        <Kpi l="Engagement rate" v={pctTxt(r.er)} d={<><Delta cur={r.er} prev={l.er} abs unit=" poin" />{vs}</>} warna={WARNA.purple} />
-        <Kpi l="Interaksi" v={fmt(r.interactions)} d={<><Delta cur={r.interactions} prev={l.interactions} />{vs}</>} warna={WARNA.blue} />
-        <Kpi l="Post" v={fmt(r.posts)} d={<>sebelumnya {fmt(l.posts)} post</>} />
-        <Kpi l="Follower" v={fmt(r.followers)} d={<><Delta cur={r.followers} prev={l.followers} />{vs}</>} warna={WARNA.green} />
-      </div>
-    );
+  const kpiHarian = (ch) => {
+    const r = K[ch] || {}; const l = P[ch] || {};
+    const isi2 = [
+      ['Views', fmt(r.views), <Delta cur={r.views} prev={l.views} />, T.navy],
+      ['Rata-rata views per post', fmt(r.views_per_post), <Delta cur={r.views_per_post} prev={l.views_per_post} />, WARNA.orange],
+      ...(ch === 'instagram' ? [['Reach post', fmt(r.reach), <Delta cur={r.reach} prev={l.reach} />, WARNA.blue]] : []),
+      ['Engagement rate', pctTxt(r.er), <Delta cur={r.er} prev={l.er} abs unit=" poin" />, WARNA.purple],
+      ['Interaksi', fmt(r.interactions), <Delta cur={r.interactions} prev={l.interactions} />, WARNA.blue],
+      [ch === 'tiktok' ? 'Video' : 'Post', fmt(r.posts), <Delta cur={r.posts} prev={l.posts} />, T.text],
+      ['Follower', fmt(r.followers), <Delta cur={r.followers} prev={l.followers} />, WARNA.green],
+    ];
+    return <div style={grid(150)}>{isi2.map(([l2, v, d, w], i) => <Kpi key={l2} l={l2} v={v} d={<>{d}{vsLalu}</>} warna={w} hl={!i} />)}</div>;
   };
 
   const vSosmed = (ch) => {
     const isLi = ch === 'linkedin';
-    const d = B[ch]?.[bulan]; const dp = B[ch]?.[prev];
-    const harian = ch === 'threads' && periode !== '12'; // mode periode harian (khusus Threads)
-    const posts = (harian ? analisa?.posts : data?.posts?.[ch]) || [];
-    const judulPeriode = harian ? (rentang ? lblRentang(rentang.dari, rentang.sampai) : '') : lblPanjang(bulan);
+    const d = K[ch]; const dp = P[ch];
+    const posts = postsCh(ch);
     const k = kon[ch] || {};
     const belumAda = isLi ? !k.last_sync : !k.punya_token;
     const kolom = isLi ? [['reactions', 'Reaksi'], ['comments', 'Komentar'], ['shares', 'Repost'], ['clicks', 'Klik']] : [['likes', 'Like'], ['replies', 'Reply'], ['reposts', 'Repost'], ['shares', 'Share']];
@@ -605,8 +651,7 @@ export default function Marketing() {
     return (
       <>
         <SumberInfo ch={ch} jenis={isLi ? 'csv' : 'api'} extra={uploadBtn} />
-        {!isLi && pilihPeriode()}
-        {harian ? kpiHarian() : d ? (
+        {harian && !isLi && d ? kpiHarian(ch) : d ? (
           <div style={grid(150)}>
             <Kpi l={isLi ? 'Impresi' : 'Views'} v={fmt(d.views)} d={<><Delta cur={d.views} prev={dp?.views} />{vsLalu}</>} warna={T.navy} hl />
             <Kpi l="Engagement rate" v={pctTxt(d.er)} d={<><Delta cur={d.er} prev={dp?.er} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
@@ -617,14 +662,10 @@ export default function Marketing() {
               ? <Kpi l="Follower baru" v={fmt(d.followers_gained)} d={<><Delta cur={d.followers_gained} prev={dp?.followers_gained} />{vsLalu} · {d.posts} post</>} warna={WARNA.green} />
               : <Kpi l="Follower" v={fmt(d.followers)} d={<><Delta cur={d.followers} prev={dp?.followers} />{vsLalu} · {d.posts} post</>} warna={WARNA.green} />}
           </div>
-        ) : <Note>Belum ada data di {lblPanjang(bulan)}.</Note>}
-        {harian ? <Note style={{ marginTop: 10 }}>
-          <b>Views</b> = semua views akun di periode ini, termasuk post lama dan sambungan utas. <b>Interaksi, engagement rate &amp; rata-rata views</b> dihitung dari post yang diposting di periode ini. Reply hanya dari orang lain; sambungan utas kita sendiri tidak dihitung. Hari versi Threads berganti sekitar jam 14–15 WIB, jadi views post pagi bisa masuk ke batang sehari sebelumnya.
-        </Note> : <Note style={{ marginTop: 10 }}>Engagement rate = ({isLi ? 'reaksi + komentar + repost' : 'like + reply + repost + share'}) ÷ {isLi ? 'impresi' : 'views'}. Rumus sama di semua channel supaya bisa dibandingkan.{!isLi && ' Views & interaksi dihitung dari post yang diposting di bulan itu (total sampai hari ini). Reply dari akun sendiri tidak dihitung.'}</Note>}
-        <Sec>{harian ? `Views harian · ${judulPeriode}` : 'Tren 12 bulan'}</Sec>
-        <div style={card}>{harian
-          ? (cfgHarian ? <Grafik config={cfgHarian} tinggi={280} /> : <div style={{ color: T.muted, fontSize: 13, textAlign: 'center', padding: 40 }}>{errAnalisa ? 'Data tidak bisa dimuat.' : 'Memuat…'}</div>)
-          : <Grafik config={isLi ? cfgLinkedin : cfgThreads} />}</div>
+        ) : <Note>Belum ada data di {judulPeriode}.</Note>}
+        {harian ? catatanHarian(ch) : <Note style={{ marginTop: 10 }}>Engagement rate = ({isLi ? 'reaksi + komentar + repost' : 'like + reply + repost + share'}) ÷ {isLi ? 'impresi' : 'views'}. Rumus sama di semua channel supaya bisa dibandingkan.{!isLi && ' Views & interaksi dihitung dari post yang diposting di bulan itu (total sampai hari ini). Reply dari akun sendiri tidak dihitung.'}</Note>}
+        <Sec>{judulTren}</Sec>
+        <div style={card}>{cfgCh && <Grafik config={cfgCh} tinggi={280} />}</div>
         {top.length > 0 && <>
           <Sec>🏆 Top 3 · {judulPeriode}</Sec>
           <div style={grid(240)}>
@@ -673,8 +714,8 @@ export default function Marketing() {
   // ── VIEW: Instagram ─────────────────────────────────────────────────────────
   const [igSort, setIgSort] = useState('views');
   const vInstagram = () => {
-    const d = B.instagram?.[bulan]; const dp = B.instagram?.[prev];
-    const posts = data?.posts?.instagram || [];
+    const d = K.instagram; const dp = P.instagram;
+    const posts = postsCh('instagram');
     if (!kon.instagram?.punya_token) return <><SumberInfo ch="instagram" /><Kosong ch="instagram" pesan="Instagram belum dihubungkan" /></>;
     const perTipe = (t) => {
       const a = posts.filter((p) => p.tipe === t);
@@ -684,24 +725,25 @@ export default function Marketing() {
     return (
       <>
         <SumberInfo ch="instagram" />
-        {d ? (
+        {harian && d ? kpiHarian('instagram') : d ? (
           <div style={grid(150)}>
             <Kpi l="Views" v={fmt(d.views)} d={<><Delta cur={d.views} prev={dp?.views} />{vsLalu}</>} warna={T.navy} hl />
             <Kpi l="Reach" v={fmt(d.reach)} d={<><Delta cur={d.reach} prev={dp?.reach} />{vsLalu}</>} warna={WARNA.blue} />
             <Kpi l="Engagement rate" v={pctTxt(d.er)} d={<><Delta cur={d.er} prev={dp?.er} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
             <Kpi l="Follower" v={fmt(d.followers)} d={<><Delta cur={d.followers} prev={dp?.followers} />{vsLalu} · {d.posts} post</>} warna={WARNA.green} />
           </div>
-        ) : <Note>Belum ada data di {lblPanjang(bulan)}.</Note>}
-        <Sec>Rata-rata per format — {lblPanjang(bulan)}</Sec>
+        ) : <Note>Belum ada data di {judulPeriode}.</Note>}
+        {harian && catatanHarian('instagram')}
+        <Sec>Rata-rata per format — {judulPeriode}</Sec>
         <div style={grid(150)}>
           {[['Reel', '🎬'], ['Carousel', '🗂️'], ['Foto', '🖼️']].map(([t, ik]) => {
             const x = perTipe(t);
             return <Kpi key={t} l={`${ik} ${t}${x ? ` · ${x.n} post` : ''}`} v={x ? fmtK(x.v) : '—'} d={x ? `rata-rata views · ER ${koma(x.er.toFixed(1))}%` : 'tidak ada'} />;
           })}
         </div>
-        <Sec>Tren 12 bulan</Sec>
-        <div style={card}><Grafik config={cfgInstagram} /></div>
-        <Sec kanan={<Seg opsi={[['views', 'Views'], ['er', 'ER'], ['saves', 'Disimpan']]} nilai={igSort} onPilih={setIgSort} />}>Konten {lblPanjang(bulan)} ({posts.length})</Sec>
+        <Sec>{judulTren}</Sec>
+        <div style={card}>{cfgCh && <Grafik config={cfgCh} />}</div>
+        <Sec kanan={<Seg opsi={[['views', 'Views'], ['er', 'ER'], ['saves', 'Disimpan']]} nilai={igSort} onPilih={setIgSort} />}>Konten {judulPeriode} ({posts.length})</Sec>
         {list.length ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 10 }}>
             {list.map((p) => (
@@ -721,7 +763,7 @@ export default function Marketing() {
               </a>
             ))}
           </div>
-        ) : <Note>Belum ada konten di bulan ini.</Note>}
+        ) : <Note>Belum ada konten di periode ini.</Note>}
         <Note style={{ marginTop: 12 }}>Semua angka Instagram di sini <b>organik saja</b>. Konten bertanda 📢 Iklan juga dipakai sebagai materi iklan Meta — impresi iklannya tidak ikut dihitung (lihat di menu CRM). Iklan yang tidak tampil di profil tidak masuk ke sini sama sekali.</Note>
       </>
     );
@@ -729,25 +771,25 @@ export default function Marketing() {
 
   const [ttSort, setTtSort] = useState('views');
   const vTiktok = () => {
-    const d = B.tiktok?.[bulan]; const dp = B.tiktok?.[prev];
-    const posts = data?.posts?.tiktok || [];
+    const d = K.tiktok; const dp = P.tiktok;
+    const posts = postsCh('tiktok');
     if (!kon.tiktok?.punya_token) return <><SumberInfo ch="tiktok" /><Kosong ch="tiktok" pesan="TikTok belum dihubungkan" /></>;
     const list = [...posts].sort((a, b) => (b[ttSort] || 0) - (a[ttSort] || 0));
     return (
       <>
         <SumberInfo ch="tiktok" />
-        {d ? (
+        {harian && d ? kpiHarian('tiktok') : d ? (
           <div style={grid(150)}>
             <Kpi l="Views" v={fmt(d.views)} d={<><Delta cur={d.views} prev={dp?.views} />{vsLalu}</>} warna={T.navy} hl />
             <Kpi l="Engagement rate" v={pctTxt(d.er)} d={<><Delta cur={d.er} prev={dp?.er} abs unit=" poin" />{vsLalu}</>} warna={WARNA.purple} />
             <Kpi l="Interaksi" v={fmt(d.interactions)} d={<><Delta cur={d.interactions} prev={dp?.interactions} />{vsLalu} · {d.posts} video</>} warna={WARNA.blue} />
             <Kpi l="Follower" v={fmt(d.followers)} d={<><Delta cur={d.followers} prev={dp?.followers} />{vsLalu}</>} warna={WARNA.green} />
           </div>
-        ) : <Note>Belum ada video di {lblPanjang(bulan)}.</Note>}
-        <Note style={{ marginTop: 10 }}>Engagement rate = (like + komentar + share) ÷ views. Views & interaksi dihitung dari video yang diposting di bulan itu (total sampai hari ini).</Note>
-        <Sec>Tren 12 bulan</Sec>
-        <div style={card}><Grafik config={cfgTiktok} /></div>
-        <Sec kanan={<Seg opsi={[['views', 'Views'], ['er', 'ER'], ['shares', 'Share']]} nilai={ttSort} onPilih={setTtSort} />}>Video {lblPanjang(bulan)} ({posts.length})</Sec>
+        ) : <Note>Belum ada video di {judulPeriode}.</Note>}
+        {harian ? catatanHarian('tiktok') : <Note style={{ marginTop: 10 }}>Engagement rate = (like + komentar + share) ÷ views. Views & interaksi dihitung dari video yang diposting di bulan itu (total sampai hari ini).</Note>}
+        <Sec>{judulTren}</Sec>
+        <div style={card}>{cfgCh && <Grafik config={cfgCh} />}</div>
+        <Sec kanan={<Seg opsi={[['views', 'Views'], ['er', 'ER'], ['shares', 'Share']]} nilai={ttSort} onPilih={setTtSort} />}>Video {judulPeriode} ({posts.length})</Sec>
         {list.length ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(140px,1fr))', gap: 10 }}>
             {list.map((p) => (
@@ -764,7 +806,7 @@ export default function Marketing() {
               </a>
             ))}
           </div>
-        ) : <Note>Belum ada video di bulan ini.</Note>}
+        ) : <Note>Belum ada video di periode ini.</Note>}
       </>
     );
   };
@@ -772,6 +814,11 @@ export default function Marketing() {
   const isi = () => {
     if (loading && !data) return <div style={{ textAlign: 'center', padding: 60, color: T.muted }}>Memuat…</div>;
     if (err) return <div style={{ ...card, color: WARNA.red }}>Gagal memuat: {err} <button onClick={muat} className="no-active" style={{ marginLeft: 8 }}>Coba lagi</button></div>;
+    if (tab !== 'draft' && harian) {
+      if (!rentang) return <Note>Pilih tanggal awal dan akhir dulu.</Note>;
+      if (errAnalisa) return <div style={{ ...card, color: WARNA.red }}>Gagal memuat analisa: {errAnalisa} <button onClick={muat} className="no-active" style={{ marginLeft: 8 }}>Coba lagi</button></div>;
+      if (!analisa) return <div style={{ textAlign: 'center', padding: 60, color: T.muted }}>Memuat…</div>;
+    }
     switch (tab) {
       case 'organikads': return vOrgAds();
       case 'seo': return vSeo();
@@ -789,10 +836,10 @@ export default function Marketing() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <div>
           <h2 style={{ fontSize: 22, margin: 0, fontWeight: 800, color: T.navy }}>📣 Marketing</h2>
-          <div style={{ fontSize: 12, color: T.muted }}>Kinerja channel organik &amp; iklan, dibandingkan bulan ke bulan</div>
+          <div style={{ fontSize: 12, color: T.muted }}>Kinerja channel organik &amp; iklan, dibandingkan dengan periode sebelumnya</div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <select value={bulan} onChange={(e) => { setBulan(e.target.value); if (tab === 'threads' && periode !== '12') setPeriode('bulan'); }} style={{ fontSize: 14, padding: '8px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text }}>
+          <select value={bulan} onChange={(e) => { setBulan(e.target.value); if (harian) setPeriode('bulan'); }} style={{ fontSize: 14, padding: '8px 10px', borderRadius: 8, border: T.border, background: T.card, color: T.text }}>
             {pilihanBulan.map((m) => <option key={m} value={m}>{lblPanjang(m)}{m === bulanIni() ? ' (berjalan)' : ''}</option>)}
           </select>
           <button onClick={() => setShowKoneksi(true)} className="no-active" style={{ fontSize: 14, padding: '8px 12px', borderRadius: 8, border: T.border, background: T.card, color: T.text, cursor: 'pointer' }}>⚙️ Koneksi</button>
@@ -808,6 +855,7 @@ export default function Marketing() {
       {infoTiktok && (
         <div onClick={() => setInfoTiktok(null)} style={{ fontSize: 13, borderRadius: 10, padding: '10px 12px', marginBottom: 12, cursor: 'pointer', background: infoTiktok.ok ? (dark ? '#16291a' : '#edf7ee') : (dark ? '#2a1717' : '#fdeeee'), color: infoTiktok.ok ? (dark ? '#9bd16a' : '#2e6b23') : '#a32d2d' }}>{infoTiktok.t} <span style={{ opacity: 0.6 }}>(tutup)</span></div>
       )}
+      {tab !== 'draft' && pilihPeriode()}
       {isi()}
       {showKoneksi && <KoneksiMarketing dark={dark} koneksi={kon} onClose={() => setShowKoneksi(false)} onChanged={muat} />}
     </div>

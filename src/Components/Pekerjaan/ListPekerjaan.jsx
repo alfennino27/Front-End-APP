@@ -1,4 +1,4 @@
-import { Col, Row, Modal, Button, Container, Dropdown, Form } from 'react-bootstrap';
+import { Col, Row, Modal, Button, Container, Form } from 'react-bootstrap';
 import { labelKategori } from '../../Utils/kategori';
 import '../Pekerjaan/pekerjaan.css';
 import { MdFilterList, MdOutlineAssignment, MdOutlineLocationOn } from 'react-icons/md';
@@ -19,6 +19,7 @@ import { getImageUrl } from '../../Utils/image';
 import { TbTruckDelivery } from 'react-icons/tb';
 import dayjs from 'dayjs';
 import { bukaTab } from '../../Utils/bukaTab';
+import PilihLabelModal, { StepperJumlah } from './PilihLabelModal';
 
 //tes
 
@@ -62,7 +63,6 @@ const ListPekerjaan = () => {
   const [isIconBlue, setIsIconBlue] = useState(!!savedFilters.searchTerm);
   const [showModal, setShowModal] = useState(false);
   const [Projects, setProjects] = useState([]);
-  const [ProjectsCopy, setProjectsCopy] = useState([]);
   const [dataSupplierFromDB, setDataSupplierFromDB] = useState([]);
   const [showSupplier, setShowSupplier] = useState(false);
   const [showLabel, setShowLabel] = useState(false);
@@ -81,21 +81,6 @@ const ListPekerjaan = () => {
 
 
   const isMobile = window.innerWidth <= 768;
-
-  const [searchProduct, setSearchProduct] = useState('');
-  const [selectedProduct, setSelectedProduct] = useState('Select Product');
-  const [idProject, setIdProject] = useState('');
-  const [productProject, setProductProject] = useState('');
-  const [buyerProject, setBuyerProject] = useState('');
-  const [teleponProject, setTeleponProject] = useState('');
-  const [alamatProject, setAlamatProject] = useState('');
-  const [imageProject, setImageProject] = useState('');
-  const [qtyProject, setQtyProject] = useState('');
-  const [jumlahPrint, setJumlahPrint] = useState(''); // berapa lembar label mau dicetak (bebas)
-  const [labelProducts, setLabelProducts] = useState([]); // sumber dropdown label (sesuai labelMode)
-  const [labelMode, setLabelMode] = useState('ongoing'); // 'ongoing' | 'completed'
-  const [labelLoading, setLabelLoading] = useState(false);
-  const [labelAsal, setLabelAsal] = useState(null); // buyer/telepon/alamat dari order, utk tombol kembalikan
 
   const [sortOrder, setSortOrder] = useState(savedFilters.sortOrder || 'oldest');
   const [selectedMonth, setSelectedMonth] = useState(savedFilters.selectedMonth || null);
@@ -334,46 +319,9 @@ const ListPekerjaan = () => {
     setShowSupplier(true);
   };
 
-  const handleShowLabel = async () => {
+  const handleShowLabel = () => {
     setShowLabel(true);
-    setSearchProduct('');
     supplierData();
-    setSelectedProduct('Select Product');
-    setIdProject('');
-    setProductProject('');
-    setBuyerProject('');
-    setTeleponProject('');
-    setAlamatProject('');
-    setImageProject('');
-    setQtyProject('');
-    setJumlahPrint('');
-    setLabelAsal(null);
-    fetchLabelProducts(labelMode);
-  };
-
-  // Sumber dropdown label: produk Ongoing (belum Completed) atau Completed,
-  // dipilih lewat toggle. Diambil fresh dari server supaya perubahan (mis.
-  // alamat order) langsung nampil tanpa reload.
-  const fetchLabelProducts = async (mode) => {
-    setLabelMode(mode);
-    setLabelLoading(true);
-    try {
-      const res = await fetch(`${baseUrl}/projects/label-products`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: mode }),
-      });
-      const freshData = await res.json();
-      const arr = Array.isArray(freshData) ? freshData : [];
-      setLabelProducts(arr);
-      setProjectsCopy(arr);
-    } catch (err) {
-      console.error('Error fetching label products:', err);
-      setLabelProducts([]);
-      setProjectsCopy([]);
-    } finally {
-      setLabelLoading(false);
-    }
   };
 
   // useEffect(() => {
@@ -611,46 +559,35 @@ const ListPekerjaan = () => {
     );
   }
 
-  useEffect(() => {
-    setProjectsCopy(
-      labelProducts.filter((item) =>
-        (item.NamaBarang && item.NamaBarang.toLowerCase().includes(searchProduct.toLowerCase())) ||
-        (item.Buyer && item.Buyer.toLowerCase().includes(searchProduct.toLowerCase()))
-      )
-    );
-  }, [searchProduct, labelProducts]);
-
-  const pilihProdukLabel = (item) => {
-    setIdProject(item.id); setSelectedProduct(item.NamaBarang); setProductProject(item.NamaBarang); setBuyerProject(item.Buyer); setTeleponProject(item.Telepon || ''); setAlamatProject(item.Lokasi || ''); setLabelAsal({ buyer: item.Buyer || '', telepon: item.Telepon || '', alamat: item.Lokasi || '' }); setImageProject(item.image1); setQtyProject(item.Qty); setJumlahPrint(item.Qty);
-  };
-
-  const submitLabel = () => {
-    if (!productProject) { alert('Pilih produk dulu.'); return; }
-    const newLabel = {
-      buyer: buyerProject,
-      telephone: teleponProject,
-      address: alamatProject,
-      image: imageProject,
-      productName: productProject,
-      quantity: qtyProject,       // Quantity Product (dari invoice) — tampil di label
-      jumlahPrint: jumlahPrint,   // berapa lembar label dicetak
-    };
-    setCetakLabel([...cetakLabel, newLabel]);
-    // Reset form fields after submission if needed
-    setSelectedProduct('Select Product');
-    setIdProject('');
-    setProductProject('');
-    setBuyerProject('');
-    setTeleponProject('');
-    setAlamatProject('');
-    setImageProject('');
-    setQtyProject('');
-    setJumlahPrint('');
-    setLabelAsal(null);
-
+  // Label hasil centang (lihat PilihLabelModal) masuk ke daftar cetak. Produk yang sama
+  // dengan tujuan yang sama → jumlahnya diperbarui, bukan jadi dobel. Tujuan beda →
+  // label terpisah (satu produk dikirim ke 2 alamat).
+  const kunciLabel = (l) => JSON.stringify([l.idProject, l.buyer, l.address]);
+  const tambahLabel = (baru) => {
+    setCetakLabel((lama) => {
+      const kunciBaru = new Map(baru.map((l) => [kunciLabel(l), l]));
+      const gabung = lama.map((l) => {
+        const k = kunciLabel(l);
+        const ganti = kunciBaru.get(k);
+        kunciBaru.delete(k);
+        return ganti || l;
+      });
+      return [...gabung, ...kunciBaru.values()];
+    });
     setShowAddLabel(false);
     setShowLabel(true);
   };
+
+  // Daftar cetak dikelompokkan per order + tujuan, dipakai tampilan maupun urutan cetak.
+  const grupLabel = [];
+  cetakLabel.forEach((l) => {
+    const key = JSON.stringify([l.grup, l.buyer, l.address]);
+    let g = grupLabel.find((x) => x.key === key);
+    if (!g) { g = { key, buyer: l.buyer, kode: l.kodeInvoice, alamat: l.address, items: [] }; grupLabel.push(g); }
+    g.items.push(l);
+  });
+  const lembar = (l) => Math.max(1, parseInt(l.jumlahPrint, 10) || 1);
+  const totalLembar = cetakLabel.reduce((n, l) => n + lembar(l), 0);
 
   const handlePrint = () => {
     if (tipeLabel === 'PDF Supplier') {
@@ -705,7 +642,7 @@ const ListPekerjaan = () => {
       bukaTab('/cetakLabelSupplier');
       return;
     }
-    localStorage.setItem('cetakLabel', JSON.stringify(cetakLabel));
+    localStorage.setItem('cetakLabel', JSON.stringify(grupLabel.flatMap((g) => g.items)));
     if (tipeLabel == "Pengiriman") {
       bukaTab(`/cetakLabel`);
     } else {
@@ -944,8 +881,8 @@ const ListPekerjaan = () => {
               {/* Cetak Label — badge = jumlah label yang sudah ada di daftar cetak */}
               <span style={{ fontSize: "25px", marginLeft: "15px", position: 'relative' }} onClick={handleShowLabel} aria-label="Cetak Label">
                 <FaRegFilePdf size={17} />
-                {cetakLabel.length > 0 && (
-                  <span style={{ position: 'absolute', top: -2, right: -9, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: '#e74c3c', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '16px', textAlign: 'center' }}>{cetakLabel.length}</span>
+                {totalLembar > 0 && (
+                  <span style={{ position: 'absolute', top: -2, right: -9, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: '#e74c3c', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '16px', textAlign: 'center' }}>{totalLembar}</span>
                 )}
               </span>
               {/* Filter (target kirim, bulan, urutan) — di mobile dibuka sebagai panel bawah */}
@@ -1544,32 +1481,41 @@ const ListPekerjaan = () => {
             </>
           )}
 
-          {tipeLabel !== 'PDF Supplier' && (isMobile ? (
-            // HP: daftar kartu, tiap label bisa dihapus satu-satu
-            cetakLabel.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '18px 8px', borderRadius: 12, border: '1px dashed rgba(127,127,127,0.5)', fontSize: 14, opacity: 0.8 }}>
-                Belum ada label.<br />Tap <b>+ Tambah Label</b> untuk memilih produk.
-              </div>
-            ) : (
-              <div style={{ maxHeight: '40vh', overflowY: 'auto' }}>
-                {cetakLabel.map((item, index) => (
-                  <div key={index} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', marginBottom: 8, borderRadius: 12, background: globalTheme === 'light' ? '#f6f7f9' : '#262626', border: `1px solid ${globalTheme === 'light' ? '#e2e2e2' : '#3a3a3a'}` }}>
-                    {item.image && <img src={getImageUrl(item.image)} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.productName}</div>
-                      <div style={{ fontSize: 12, opacity: 0.75 }}>Qty {item.quantity || '-'} · Print {item.jumlahPrint || item.quantity || '-'}{item.buyer ? ` · ${item.buyer}` : ''}</div>
-                    </div>
-                    <span role="button" aria-label="Hapus label" onClick={() => setCetakLabel(cetakLabel.filter((_, i) => i !== index))}
-                      style={{ width: 36, height: 36, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', color: '#e74c3c', fontSize: 20, cursor: 'pointer' }}>×</span>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : cetakLabel.map((item, index) => (
-            <div key={index}>
-              <p>{index + 1}. {item.productName} (Qty: {item.quantity}, Print: {item.jumlahPrint ?? item.quantity})</p>
+          {tipeLabel !== 'PDF Supplier' && (cetakLabel.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '18px 8px', borderRadius: 12, border: '1px dashed rgba(127,127,127,0.5)', fontSize: 14, opacity: 0.8 }}>
+              Belum ada label.<br />Tekan <b>+ Tambah Label</b> lalu centang produk per order.
             </div>
-          )))}
+          ) : (
+            <div style={{ maxHeight: '50vh', overflowY: 'auto' }}>
+              {grupLabel.map((g) => (
+                <div key={g.key} style={{ marginBottom: 10, borderRadius: 12, overflow: 'hidden', background: globalTheme === 'light' ? '#f6f7f9' : '#262626', border: `1px solid ${globalTheme === 'light' ? '#e2e2e2' : '#3a3a3a'}` }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px 8px 12px', borderBottom: `1px solid ${globalTheme === 'light' ? '#e2e2e2' : '#3a3a3a'}` }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 14 }}>{g.buyer || 'Tanpa customer'}{g.kode ? <span style={{ fontWeight: 400, opacity: 0.7 }}> · {g.kode}</span> : null}</div>
+                      {tipeLabel === 'Pengiriman' && (
+                        <div style={{ fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{g.alamat || 'Alamat kosong'}</div>
+                      )}
+                    </div>
+                    <Button variant="link" size="sm" style={{ color: '#e74c3c', minHeight: 40, flexShrink: 0 }}
+                      onClick={() => setCetakLabel(cetakLabel.filter((l) => !g.items.includes(l)))}>Hapus order</Button>
+                  </div>
+                  {g.items.map((item) => (
+                    <div key={kunciLabel(item)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px 8px 12px' }}>
+                      <img src={getImageUrl(item.image)} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.25, wordBreak: 'break-word' }}>{item.productName}</div>
+                        <div style={{ fontSize: 12, opacity: 0.75 }}>Order {item.quantity || '-'} pcs</div>
+                      </div>
+                      <StepperJumlah light={globalTheme === 'light'} value={item.jumlahPrint}
+                        onChange={(v) => setCetakLabel((lama) => lama.map((l) => (kunciLabel(l) === kunciLabel(item) ? { ...l, jumlahPrint: v } : l)))} />
+                      <span role="button" aria-label="Hapus label" onClick={() => setCetakLabel(cetakLabel.filter((l) => l !== item))}
+                        style={{ width: 36, height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#e74c3c', fontSize: 20, cursor: 'pointer' }}>×</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ))}
 
         </Modal.Body>
         {isMobile ? (
@@ -1579,7 +1525,7 @@ const ListPekerjaan = () => {
             )}
             <Button variant="primary" style={{ minHeight: 46, fontWeight: 600, margin: 0 }}
               disabled={tipeLabel !== 'PDF Supplier' && cetakLabel.length === 0} onClick={handlePrint}>
-              🖨️ Print{tipeLabel !== 'PDF Supplier' && cetakLabel.length > 0 ? ` (${cetakLabel.length} label)` : ''}
+              🖨️ Print{tipeLabel !== 'PDF Supplier' && cetakLabel.length > 0 ? ` (${totalLembar} label)` : ''}
             </Button>
             {tipeLabel !== 'PDF Supplier' && cetakLabel.length > 0 && (
               <Button variant="link" style={{ color: '#e74c3c', margin: 0 }}
@@ -1588,145 +1534,32 @@ const ListPekerjaan = () => {
           </Modal.Footer>
         ) : (
           <Modal.Footer className="d-flex justify-content-between">
-            <Button variant="danger" onClick={() => setCetakLabel([])}>Reset</Button>
+            <Button variant="danger" disabled={cetakLabel.length === 0} onClick={() => { if (window.confirm('Kosongkan semua label?')) setCetakLabel([]); }}>Reset</Button>
             <div>
-              <Button variant="secondary" onClick={handlePrint}>Print</Button>
-              <Button variant="primary" style={{ marginLeft: "5px" }} onClick={() => { setShowAddLabel(true); setShowLabel(false); }}>Add Label</Button>
+              {tipeLabel !== 'PDF Supplier' && (
+                <Button variant="outline-primary" onClick={() => { setShowAddLabel(true); setShowLabel(false); }}>+ Tambah Label</Button>
+              )}
+              <Button variant="primary" style={{ marginLeft: "5px" }} disabled={tipeLabel !== 'PDF Supplier' && cetakLabel.length === 0} onClick={handlePrint}>
+                Print{tipeLabel !== 'PDF Supplier' && cetakLabel.length > 0 ? ` (${totalLembar} label)` : ''}
+              </Button>
             </div>
           </Modal.Footer>
         )}
       </Modal>
       {/* End Modal */}
 
-      {/* Modal */}
-      {/* backdrop static + keyboard false: form ini gampang ke-dismiss tidak sengaja
-          (klik meleset di luar modal / ESC) dan semua isian ikut hilang. Tutup
-          hanya lewat tombol X atau Submit. */}
-      <Modal
-        className={`${globalTheme === 'light' ? 'modalKLFlight' : 'modalKLF'}`}
+      <PilihLabelModal
         show={showAddLabel}
         onHide={() => setShowAddLabel(false)}
-        backdrop="static"
-        keyboard={false}
-        data-tutup-luar="off"
-        fullscreen={isMobile ? true : undefined}
-      >
-        <Modal.Header closeButton >
-          <Modal.Title>Tambah Label</Modal.Title>
-        </Modal.Header>
-        <Modal.Body >
+        onKembali={() => { setShowAddLabel(false); setShowLabel(true); }}
+        onTambah={tambahLabel}
+        tipeLabel={tipeLabel}
+        setTipeLabel={setTipeLabel}
+        daftar={cetakLabel}
+        isMobile={isMobile}
+        globalTheme={globalTheme}
+      />
 
-          <Form.Group controlId="selectPengirimanQC" className="mb-2">
-            <Form.Label>Tipe Cetak</Form.Label>
-            <Form.Select
-              aria-label="Pilih Tipe Cetak"
-              value={tipeLabel}
-              onChange={(e) => setTipeLabel(e.target.value)}
-            >
-              <option value="Pengiriman">Label Produk</option>
-              <option value="QC">QC</option>
-            </Form.Select>
-          </Form.Group>
-
-          <div className="d-flex gap-1 mt-2 p-1" style={{ background: 'rgba(0,0,0,0.06)', borderRadius: 10 }}>
-            {[['ongoing', 'Produk Ongoing'], ['completed', 'Produk Completed']].map(([k, lbl]) => (
-              <Button key={k} size="sm" className="flex-fill" style={{ minHeight: 40, fontWeight: 600, borderRadius: 8 }}
-                variant={labelMode === k ? (k === 'completed' ? 'success' : 'primary') : (globalTheme === 'light' ? 'light' : 'dark')}
-                onClick={() => { if (labelMode !== k) { setSelectedProduct('Select Product'); setIdProject(''); fetchLabelProducts(k); } }}>
-                {labelMode === k ? '✓ ' : ''}{lbl}
-              </Button>
-            ))}
-          </div>
-
-          <label className='mt-2'>Select Product {labelLoading ? '(memuat…)' : `(${ProjectsCopy.length})`} :</label>
-          <input className="form-control mb-1" type='text' placeholder='Search' onChange={(e) => setSearchProduct(e.target.value)}></input>
-          {isMobile ? (
-            // HP: daftar produk langsung (dropdown kecil susah di-tap); yang terpilih disorot
-            <div style={{ maxHeight: idProject ? '22vh' : '45vh', overflowY: 'auto', borderRadius: 12, border: `1px solid ${globalTheme === 'light' ? '#e2e2e2' : '#3a3a3a'}` }}>
-              {ProjectsCopy.length === 0 && <div style={{ padding: 14, fontSize: 13, opacity: 0.7 }}>{labelLoading ? 'Memuat…' : 'Produk tidak ditemukan'}</div>}
-              {ProjectsCopy.map((item, index) => {
-                const aktif = idProject === item.id;
-                return (
-                  <div key={index} onClick={() => pilihProdukLabel(item)}
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 54, padding: '8px 12px', cursor: 'pointer',
-                      borderBottom: `1px solid ${globalTheme === 'light' ? '#eee' : '#333'}`,
-                      background: aktif ? (globalTheme === 'light' ? '#e3edff' : '#1a2744') : 'transparent' }}>
-                    <img src={getImageUrl(item.image1)} alt="" style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: aktif ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.NamaBarang}</div>
-                      <div style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[item.Buyer, item.Qty ? `Qty ${item.Qty}` : ''].filter(Boolean).join(' · ')}</div>
-                    </div>
-                    {aktif && <span style={{ color: '#0d6efd', fontWeight: 700 }}>✓</span>}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-          <div>
-            <Dropdown>
-              <Dropdown.Toggle variant={`${globalTheme === 'light' ? 'light' : 'dark'}`} id="dropdown-basic">
-                {selectedProduct}
-              </Dropdown.Toggle>
-
-
-
-              <Dropdown.Menu variant={`${globalTheme === 'light' ? 'light' : 'dark'}`} style={{ maxHeight: '400px', overflowY: 'auto' }}>
-                {ProjectsCopy.map((item, index) => {
-                  return (
-                    <Dropdown.Item
-                      key={index}
-                      onClick={() => pilihProdukLabel(item)}
-                    >
-                      <img
-                        src={getImageUrl(item.image1)}
-                        style={{ width: '30px', marginRight: '10px' }}
-                      />
-                      {item.NamaBarang}
-                    </Dropdown.Item>
-                  );
-                })}
-              </Dropdown.Menu>
-            </Dropdown>
-          </div>
-          )}
-          <div style={{ display: tipeLabel == "Pengiriman" ? "" : "none" }}>
-            {/* Terisi dari order (Quote/Invoice) tapi boleh diubah KHUSUS label ini —
-                tidak ditulis balik ke Quote/Invoice (label hanya disimpan di localStorage). */}
-            <label className='mt-2'>Penerima :</label>
-            <input className="form-control mb-1" type='text' value={buyerProject || ''} onChange={(e) => setBuyerProject(e.target.value)}></input>
-            <label className='mt-2'>Telephone :</label>
-            <input className="form-control mb-1" type='tel' value={teleponProject || ''} onChange={(e) => setTeleponProject(e.target.value)}></input>
-            <label className='mt-2'>Address :</label>
-            <textarea className="form-control mb-1" rows={2} value={alamatProject || ''} onChange={(e) => setAlamatProject(e.target.value)}></textarea>
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              <small className="text-muted flex-fill">Boleh diubah khusus label ini — alamat di Quote/Invoice tidak berubah.</small>
-              {labelAsal && (buyerProject !== labelAsal.buyer || teleponProject !== labelAsal.telepon || alamatProject !== labelAsal.alamat) && (
-                <Button size="sm" variant="outline-primary"
-                  onClick={() => { setBuyerProject(labelAsal.buyer); setTeleponProject(labelAsal.telepon); setAlamatProject(labelAsal.alamat); }}>
-                  ↺ Kembalikan dari order
-                </Button>
-              )}
-            </div>
-            <label className='mt-2'>Product Name :</label>
-            <input className="form-control mb-1" type='text' value={productProject || ''} readOnly style={{ backgroundColor: 'rgba(0,0,0,0.06)' }}></input>
-          </div>
-          <label className='mt-2'>Quantity Product :</label>
-          <input className="form-control mb-1" type='number' inputMode='numeric' value={qtyProject} onChange={(e) => setQtyProject(e.target.value)} onWheel={(e) => e.target.blur()}></input>
-          <label className='mt-2'>Jumlah Print :</label>
-          <input className="form-control mb-1" type='number' inputMode='numeric' value={jumlahPrint} onChange={(e) => setJumlahPrint(e.target.value)} onWheel={(e) => e.target.blur()}></input>
-        </Modal.Body>
-        {isMobile ? (
-          <Modal.Footer style={{ display: 'flex', gap: 8, flexWrap: 'nowrap' }}>
-            <Button variant="secondary" style={{ flex: 1, minHeight: 46, margin: 0 }} onClick={() => { setShowAddLabel(false); setShowLabel(true); }}>← Kembali</Button>
-            <Button variant="primary" style={{ flex: 2, minHeight: 46, fontWeight: 600, margin: 0 }} disabled={!productProject} onClick={submitLabel}>Tambah ke Daftar</Button>
-          </Modal.Footer>
-        ) : (
-          <Modal.Footer >
-            <Button variant="primary" onClick={submitLabel}>Submit</Button>
-          </Modal.Footer>
-        )}
-      </Modal>
-      {/* End Modal */}
 
 
       {/* Data sudah masuk tapi hasil filter kosong → jangan tampilkan skeleton

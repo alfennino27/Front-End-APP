@@ -6,6 +6,7 @@ import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
 import KoneksiMarketing from './KoneksiMarketing';
 import DraftThreads from './DraftThreads';
+import ArtikelSeo from './ArtikelSeo';
 
 const NAMA_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const NAMA_BLN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -197,6 +198,8 @@ export default function Marketing() {
   const kon = data?.koneksi || {};
   // Satu bentuk data untuk dua mode: K = periode ini, P = pembanding, deret = titik-titik grafik/tabel.
   const harian = periode !== '12';
+  // Tabel artikel selalu per rentang tanggal; mode 12 bulan memakai bulan yang dipilih
+  const rentangArtikel = useMemo(() => rentang || (periode === '12' ? rentangPeriode('bulan', bulan) : null), [rentang, periode, bulan]);
   const judulPeriode = harian ? (rentang ? lblRentang(rentang.dari, rentang.sampai) : '') : lblPanjang(bulan);
   const { K, P, deret, lebar } = useMemo(() => {
     const chs = ['seo', 'website', 'threads', 'instagram', 'tiktok', 'linkedin', 'ads'];
@@ -567,7 +570,8 @@ export default function Marketing() {
         </div>
         <Sec>{judulTren}</Sec>
         <div style={card}><Grafik config={cfgSeo} /></div>
-        <Sec kanan={<Seg opsi={[['query', 'Kata kunci'], ['page', 'Halaman / artikel']]} nilai={seoDim} onPilih={setSeoDim} />}>Detail {judulPeriode}</Sec>
+        {rentangArtikel && <ArtikelSeo baseUrl={baseUrl} rentang={rentangArtikel} judul={lblRentang(rentangArtikel.dari, rentangArtikel.sampai)} T={T} dark={dark} />}
+        <Sec kanan={<Seg opsi={[['query', 'Kata kunci'], ['page', 'Halaman']]} nilai={seoDim} onPilih={setSeoDim} />}>Detail {judulPeriode}</Sec>
         <div style={{ ...card, overflowX: 'auto' }}>
           {rows.length ? (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>

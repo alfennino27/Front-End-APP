@@ -12,8 +12,8 @@ import useIsMobile from '../../Utils/useIsMobile';
  */
 
 const STATUS = {
-  baru: { label: 'Baru', warna: '#667085' },
-  layak: { label: 'Layak dihubungi', warna: '#3b5bdb' },
+  baru: { label: 'Belum dihubungi', warna: '#667085' },
+  layak: { label: 'Belum dihubungi', warna: '#667085' },
   dm_terkirim: { label: 'DM terkirim', warna: '#b54708' },
   diizinkan: { label: 'Diizinkan', warna: '#067647' },
   portofolio: { label: 'Portofolio terkirim', warna: '#0e7090' },
@@ -23,6 +23,26 @@ const STATUS = {
   lewati: { label: 'Dilewati', warna: '#667085' },
   jangan_dihubungi: { label: 'Jangan dihubungi', warna: '#b42318' },
 };
+// Tab halaman. Satu kontak hanya ada di satu kelompok; 'hari' = pekerjaan hari ini dari semua kelompok.
+const KELOMPOK = [
+  ['hari', 'Hari ini'], ['belum', 'Belum dihubungi'], ['sudah', 'Sudah dihubungi'], ['izin', 'Diizinkan'],
+  ['tertarik', 'Tertarik'], ['deal', 'Deal'], ['arsip', 'Arsip'],
+];
+const kelompokDari = (k) => {
+  if (k.crm_stage === 'deal') return 'deal';
+  if (k.crm_stage === 'lost') return 'arsip';
+  return { baru: 'belum', layak: 'belum', dm_terkirim: 'sudah', diizinkan: 'izin', portofolio: 'izin', tertarik: 'tertarik', masuk_crm: 'tertarik' }[k.status] || 'arsip';
+};
+const KOSONG_TEKS = {
+  hari: 'Tidak ada yang perlu dikerjakan hari ini.', belum: 'Semua kontak sudah dihubungi.', sudah: 'Belum ada DM yang menunggu jawaban.',
+  izin: 'Belum ada yang memberi izin.', tertarik: 'Belum ada yang tertarik.', deal: 'Belum ada deal. Kontak pindah ke sini otomatis saat lead-nya deal di CRM.', arsip: 'Arsip kosong.',
+};
+const WILAYAH = [
+  ['Jabodetabek', /jakarta|tangerang|bogor|bekasi|depok|banten/i], ['Bandung', /bandung/i], ['Bali & Lombok', /bali|lombok/i],
+  ['Jateng & DIY', /semarang|yogya|jogja|solo|sleman/i], ['Jawa Timur', /surabaya|malang/i],
+];
+const wilayahDari = (kota) => (WILAYAH.find(([, re]) => re.test(kota || '')) || ['Lainnya'])[0];
+const PER_HALAMAN = 30;
 const HARI_FOLLOWUP = 5;
 const TARGET_DM = 5;
 const MAKS_DM = 10;
@@ -97,7 +117,11 @@ const KontakDesainer = () => {
   const [list, setList] = useState([]);
   const [galat, setGalat] = useState('');
   const [memuat, setMemuat] = useState(true);
-  const [filter, setFilter] = useState('semua');
+  const [tab, setTab] = useState('hari');
+  const [wilayah, setWilayah] = useState('');
+  const [prioritas, setPrioritas] = useState('');
+  const [buka, setBuka] = useState(''); // id kontak yang rinciannya terbuka
+  const [batas, setBatas] = useState(PER_HALAMAN);
   const [cari, setCari] = useState('');
   const [sibuk, setSibuk] = useState('');
   const [form, setForm] = useState(null); // {…kontak} = edit, tanpa id = baru
@@ -119,7 +143,7 @@ const KontakDesainer = () => {
   };
   useEffect(() => { muat(); }, []);
 
-  const ganti = (k) => setList((l) => l.map((x) => (x.id === k.id ? { ...k, kenal: x.kenal } : x)));
+  const ganti = (k) => setList((l) => l.map((x) => (x.id === k.id ? { ...x, ...k } : x)));
   const aksi = async (k, fn, pesan) => {
     if (sibuk) return;
     setSibuk(k.id);
@@ -132,10 +156,21 @@ const KontakDesainer = () => {
     ganti(r.kontak);
     message.success(r.dihubungkan ? 'Dihubungkan ke lead yang sudah ada di CRM' : 'Masuk CRM sebagai Prospek Bagus');
   });
+  // execCommand dulu karena selesai seketika; navigator.clipboard asinkron dan gagal
+  // ("Document is not focused") kalau tab Instagram terbuka sebelum selesai menyalin.
   const salin = (t, pesan) => {
+    const el = document.createElement('textarea');
+    el.value = t; el.readOnly = true;
+    el.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.appendChild(el);
+    el.select(); el.setSelectionRange(0, t.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* coba cara kedua */ }
+    el.remove();
+    if (ok) { message.success(pesan); return; }
     const p = navigator.clipboard?.writeText(t);
-    if (!p) { message.error('Browser ini tidak bisa menyalin otomatis'); return; }
-    p.then(() => message.success(pesan)).catch(() => message.error('Gagal menyalin teks'));
+    const gagal = () => message.error('Gagal menyalin. Buka "Lihat DM" lalu salin manual.');
+    if (p) p.then(() => message.success(pesan)).catch(gagal); else gagal();
   };
   // Salin dulu, baru buka tab — keduanya harus di dalam ketukan yang sama (aturan Safari iPhone).
   const salinBukaIg = (k, t) => { salin(t, 'Pesan disalin. Tempel di DM Instagram.'); window.open(`https://www.instagram.com/${k.instagram}/`, '_blank', 'noopener'); };
@@ -153,16 +188,30 @@ const KontakDesainer = () => {
   };
 
   const jumlah = useMemo(() => {
-    const j = { semua: list.length, followup: list.filter(perluFollowup).length };
-    Object.keys(STATUS).forEach((x) => { j[x] = list.filter((k) => k.status === x).length; });
+    const j = {};
+    list.forEach((k) => { const g = kelompokDari(k); j[g] = (j[g] || 0) + 1; });
     return j;
   }, [list]);
   const dmHariIni = list.filter((k) => k.dm_at && tglJkt(k.dm_at) === tglJkt(new Date())).length;
-  const tampil = useMemo(() => {
-    const q = cari.trim().toLowerCase();
-    return list.filter((k) => (filter === 'semua' || (filter === 'followup' ? perluFollowup(k) : k.status === filter))
-      && (!q || [k.nama, k.nama_orang, k.kota, k.instagram, k.email, k.jenis_proyek, k.proyek_acuan, k.catatan].some((v) => String(v || '').toLowerCase().includes(q))));
-  }, [list, filter, cari]);
+  // Pekerjaan hari ini, diurutkan dari yang paling dekat ke order.
+  const tugas = useMemo(() => {
+    const belum = list.filter((k) => kelompokDari(k) === 'belum');
+    return [
+      ['Masukkan ke CRM', list.filter((k) => k.status === 'tertarik')],
+      ['Kirim portofolio', list.filter((k) => k.status === 'diizinkan')],
+      ['Follow-up sekali', list.filter(perluFollowup)],
+      ['Tidak ada jawaban, pindahkan ke arsip', list.filter(lamaDiam)],
+      ['DM berikutnya', belum.slice(0, Math.max(0, TARGET_DM - dmHariIni))],
+    ].filter(([, x]) => x.length);
+  }, [list, dmHariIni]);
+  const jumlahTugas = tugas.reduce((n, [, x]) => n + x.length, 0);
+  const q = cari.trim().toLowerCase();
+  const modeTugas = tab === 'hari' && !q;
+  const tampil = useMemo(() => list.filter((k) => (tab === 'hari' || kelompokDari(k) === tab)
+    && (tab === 'hari' || !wilayah || wilayahDari(k.kota) === wilayah) && (tab === 'hari' || !prioritas || k.prioritas === prioritas)
+    && (!q || [k.nama, k.nama_orang, k.kota, k.instagram, k.email, k.jenis_proyek, k.proyek_acuan, k.catatan].some((v) => String(v || '').toLowerCase().includes(q)))),
+  [list, tab, wilayah, prioritas, q]);
+  const pindahTab = (t) => { setTab(t); setBatas(PER_HALAMAN); setBuka(''); };
 
   const wadah = { maxWidth: 1000, margin: '0 auto', padding: isMobile ? '12px 12px 90px' : '20px 20px 60px', color: th.text };
   if (akses === false) return <div style={wadah}>Anda belum punya akses ke Kontak Desainer. Minta admin mengaktifkannya di User Management.</div>;
@@ -173,10 +222,11 @@ const KontakDesainer = () => {
     const mati = !!sibuk;
     const B = ({ utama, onClick, children }) => <button type="button" disabled={mati} onClick={onClick} style={{ ...(utama ? s.btn : s.ghost), opacity: mati ? 0.6 : 1 }}>{children}</button>;
     switch (k.status) {
-      case 'baru': return <><B utama onClick={() => status(k, 'layak')}>Layak dihubungi</B><B onClick={() => status(k, 'lewati')}>Lewati</B></>;
+      case 'baru':
       case 'layak': return <>
         {k.instagram && k.dm ? <B utama onClick={() => salinBukaIg(k, k.dm)}>Salin DM & buka Instagram</B> : <B utama onClick={() => bukaForm(k)}>Lengkapi Instagram & DM</B>}
-        <B onClick={() => status(k, 'dm_terkirim')}>DM sudah terkirim</B></>;
+        <B onClick={() => status(k, 'dm_terkirim')}>DM sudah terkirim</B>
+        <B onClick={() => status(k, 'lewati')}>Lewati</B></>;
       case 'dm_terkirim': return <>
         {perluFollowup(k) && k.instagram && <><B utama onClick={() => salinBukaIg(k, teksFollowup(k))}>Salin follow-up & buka IG</B><B onClick={() => followup(k)}>Follow-up terkirim</B></>}
         <B utama={!perluFollowup(k)} onClick={() => status(k, 'diizinkan')}>Diizinkan</B>
@@ -190,17 +240,79 @@ const KontakDesainer = () => {
       case 'tertarik': return <B utama onClick={() => keCrm(k)}>Masukkan ke CRM</B>;
       case 'masuk_crm': return <a href="/crm" style={{ ...s.ghost, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>Lihat di CRM</a>;
       case 'tidak_dibalas': return <><B onClick={() => status(k, 'diizinkan')}>Akhirnya mengizinkan</B><B onClick={() => status(k, 'layak')}>Hubungi lagi</B></>;
-      default: return <B onClick={() => status(k, 'baru')}>Kembalikan ke Baru</B>;
+      default: return <B onClick={() => status(k, 'baru')}>Kembalikan ke Belum dihubungi</B>;
     }
   };
   const bukaForm = (k) => setForm({ ...KOSONG, ...k, waAsli: k.wa });
 
-  const chip = (key, label) => {
-    const aktif = filter === key;
-    return <button key={key} type="button" aria-pressed={aktif} onClick={() => setFilter(key)} style={{ whiteSpace: 'nowrap', minHeight: 40, padding: '0 14px', borderRadius: 20, border: `1px solid ${aktif ? th.accent : th.border}`, background: aktif ? th.accent : 'transparent', color: aktif ? '#fff' : th.text, fontSize: 14, cursor: 'pointer' }}>{label} {jumlah[key]}</button>;
+  // Keterangan singkat di baris tertutup: apa yang terakhir terjadi.
+  const ringkas = (k) => {
+    if (k.crm_stage === 'deal') return `Deal${k.crm_kode_invoice ? ` ${k.crm_kode_invoice}` : ''}${k.crm_deal_value ? `, Rp${Number(k.crm_deal_value).toLocaleString('id-ID')}` : ''}`;
+    if (k.crm_stage === 'lost') return 'Batal di CRM';
+    if (k.status === 'masuk_crm') return 'Sudah masuk CRM';
+    if (k.status === 'dm_terkirim') return `DM ${tglTampil(k.dm_at)}${k.followup_at ? `, follow-up ${tglTampil(k.followup_at)}` : ''}${perluFollowup(k) ? '. Perlu follow-up' : ''}`;
+    if (k.status === 'diizinkan') return 'Kirim portofolio';
+    if (k.status === 'portofolio') return `Portofolio terkirim ${tglTampil(k.portofolio_at)}`;
+    if (['tidak_dibalas', 'lewati', 'jangan_dihubungi', 'tertarik'].includes(k.status)) return STATUS[k.status].label;
+    return '';
   };
+  const teksKecil = { background: 'none', border: 'none', color: th.link, minHeight: 44, padding: '0 10px', fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' };
+  // Fungsi biasa, bukan komponen: supaya baris tidak dipasang ulang tiap render.
+  const kartu = (k, terbukaTerus = false) => {
+    const terbuka = terbukaTerus || buka === k.id;
+    const izin = !!k.izin_at;
+    const info = ringkas(k);
+    const kepala = (
+      <>
+        <span aria-label={`Prioritas ${k.prioritas}`} style={{ flex: 'none', width: 28, height: 28, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, background: k.prioritas === 'A' ? th.accent : th.soft, color: k.prioritas === 'A' ? '#fff' : th.muted }}>{k.prioritas}</span>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span style={{ display: 'block', fontWeight: 600, fontSize: 16, overflowWrap: 'anywhere' }}>{k.nama}</span>
+          <span style={{ display: 'block', color: th.muted, fontSize: 14 }}>{[k.kota, k.jenis_proyek].filter(Boolean).join(' · ')}</span>
+          {info && <span style={{ display: 'block', fontSize: 14, color: perluFollowup(k) ? (dark ? '#fdb022' : '#b54708') : th.text }}>{info}</span>}
+        </span>
+      </>
+    );
+    const gayaKepala = { display: 'flex', gap: 12, alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '12px 14px', background: 'none', border: 'none', color: th.text };
+    return (
+      <article key={k.id} style={{ background: th.card, border: `1px solid ${th.border}`, borderRadius: 10, marginBottom: 8 }}>
+        {terbukaTerus ? <div style={gayaKepala}>{kepala}</div> : (
+          <button type="button" aria-expanded={terbuka} onClick={() => setBuka(terbuka ? '' : k.id)} style={{ ...gayaKepala, cursor: 'pointer' }}>
+            {kepala}<span aria-hidden="true" style={{ color: th.muted, fontSize: 18, transform: terbuka ? 'rotate(90deg)' : 'none' }}>›</span>
+          </button>
+        )}
+        {terbuka && (
+          <div style={{ padding: '0 14px 8px' }}>
+            <div style={{ fontSize: 14, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
+              {k.nama_orang && <div>{k.nama_orang}</div>}
+              {k.proyek_acuan && <div>Proyek: {k.proyek_acuan}</div>}
+              {k.instagram && <div>Instagram: <a style={{ color: th.link }} href={`https://www.instagram.com/${k.instagram}/`} target="_blank" rel="noopener noreferrer">@{k.instagram}</a></div>}
+              {(k.email || k.wa) && <div style={{ color: izin ? th.text : th.muted }}>
+                {!izin && '🔒 '}{[k.email, k.wa && `+${k.wa}`].filter(Boolean).join(' · ')}{!izin && ' (tunggu izin)'}
+              </div>}
+              {k.kenal && k.status !== 'masuk_crm' && <div style={{ background: th.warn, borderRadius: 6, padding: '4px 8px', marginTop: 4 }}>{k.kenal === 'crm' ? 'Nomor ini sudah ada di CRM.' : 'Nomor ini pernah chat dengan WA KLF.'}</div>}
+              {k.catatan && <div style={{ color: th.muted }}>Catatan: {k.catatan}</div>}
+              {k.verifikasi?.at && <div style={{ color: th.muted }}>Dicek {tglTampil(k.verifikasi.at)}. Posting Instagram terakhir {new Date(`${k.verifikasi.ig_aktif}-15`).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}.</div>}
+            </div>
+            {dibuka[k.id] && k.dm && <div style={{ background: th.soft, borderRadius: 8, padding: 12, marginTop: 8, fontSize: 14, whiteSpace: 'pre-wrap' }}>{k.dm}</div>}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>{Tombol({ k })}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', marginTop: 4, marginLeft: -10 }}>
+              {k.dm && <button type="button" onClick={() => setDibuka((d) => ({ ...d, [k.id]: !d[k.id] }))} style={teksKecil}>{dibuka[k.id] ? 'Tutup DM' : 'Lihat DM'}</button>}
+              <button type="button" onClick={() => bukaForm(k)} style={teksKecil}>Edit</button>
+              {k.sumber && <a href={k.sumber} target="_blank" rel="noopener noreferrer" style={{ ...teksKecil, textDecoration: 'none' }}>Website</a>}
+              {!k.crm_lead_id && k.status !== 'baru' && k.status !== 'layak' && (
+                <button type="button" disabled={!!sibuk} onClick={() => status(k, 'baru')} style={teksKecil}>Ulang dari awal</button>
+              )}
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  };
+  const pilih = { ...s.input, width: 'auto', flex: '1 1 0', minWidth: 0 };
 
+  // Latar sendiri: gambar latar body tidak menutupi halaman panjang, jadi teks tema gelap hilang di atas putih.
   return (
+    <div style={{ background: dark ? '#10131c' : 'transparent', minHeight: '100vh' }}>
     <div style={wadah}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Kontak Desainer</h1>
@@ -208,50 +320,48 @@ const KontakDesainer = () => {
       </div>
       <div style={{ background: dmHariIni >= MAKS_DM ? th.warn : th.soft, borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 14 }}>
         <b>DM hari ini: {dmHariIni}</b> dari target {TARGET_DM}, maksimal {MAKS_DM}.{' '}
-        {dmHariIni >= MAKS_DM ? 'Sudah cukup untuk hari ini, lanjutkan besok.' : jumlah.followup ? `${jumlah.followup} kontak perlu follow-up.` : ''}
+        {dmHariIni >= MAKS_DM ? 'Sudah cukup untuk hari ini, lanjutkan besok.' : ''}
       </div>
-      <input aria-label="Cari kontak" placeholder="Cari nama, kota, atau proyek" value={cari} onChange={(e) => setCari(e.target.value)} style={{ ...s.input, marginBottom: 10 }} />
-      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8, marginBottom: 8 }}>
-        {chip('semua', 'Semua')}
-        {jumlah.followup > 0 && chip('followup', 'Perlu follow-up')}
-        {Object.entries(STATUS).filter(([x]) => jumlah[x] > 0 || filter === x).map(([x, v]) => chip(x, v.label))}
+      <div role="tablist" aria-label="Kelompok kontak" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8, marginBottom: 8 }}>
+        {KELOMPOK.map(([key, label]) => {
+          const aktif = tab === key;
+          return (
+            <button key={key} type="button" role="tab" aria-selected={aktif} onClick={() => pindahTab(key)} style={{ flex: 'none', whiteSpace: 'nowrap', minHeight: 44, padding: '0 14px', borderRadius: 22, border: `1px solid ${aktif ? th.accent : th.border}`, background: aktif ? th.accent : th.card, color: aktif ? '#fff' : th.text, fontSize: 15, cursor: 'pointer' }}>
+              {label} {key === 'hari' ? jumlahTugas : jumlah[key] || 0}
+            </button>
+          );
+        })}
       </div>
+      <input aria-label="Cari kontak" placeholder="Cari nama, kota, atau proyek" value={cari} onChange={(e) => { setCari(e.target.value); setBatas(PER_HALAMAN); }} style={{ ...s.input, marginBottom: 8 }} />
+      {tab !== 'hari' && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <select aria-label="Wilayah" value={wilayah} onChange={(e) => { setWilayah(e.target.value); setBatas(PER_HALAMAN); }} style={pilih}>
+            <option value="">Semua wilayah</option>
+            {[...WILAYAH.map(([w]) => w), 'Lainnya'].map((w) => <option key={w} value={w}>{w}</option>)}
+          </select>
+          <select aria-label="Prioritas" value={prioritas} onChange={(e) => { setPrioritas(e.target.value); setBatas(PER_HALAMAN); }} style={pilih}>
+            <option value="">Semua prioritas</option><option value="A">Prioritas A</option><option value="B">Prioritas B</option>
+          </select>
+        </div>
+      )}
 
-      {!tampil.length && <p style={{ color: th.muted, padding: '24px 0' }}>{list.length ? 'Tidak ada kontak yang cocok dengan pencarian atau filter ini.' : 'Belum ada kontak. Tekan "Tambah kontak" untuk mulai.'}</p>}
-      {tampil.map((k) => {
-        const izin = !!k.izin_at;
-        const st = STATUS[k.status] || STATUS.baru;
-        return (
-          <article key={k.id} style={{ background: th.card, border: `1px solid ${th.border}`, borderRadius: 12, padding: 14, marginBottom: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 17, overflowWrap: 'anywhere' }}>{k.nama}</div>
-                <div style={{ color: th.muted, fontSize: 14 }}>{[k.nama_orang, k.kota, `Prioritas ${k.prioritas}`].filter(Boolean).join(' · ')}</div>
-              </div>
-              <span style={{ background: st.warna, color: '#fff', borderRadius: 6, padding: '3px 8px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{st.label}</span>
+      {modeTugas ? (
+        <>
+          {!tugas.length && <p style={{ color: th.muted, padding: '24px 0' }}>{list.length ? KOSONG_TEKS.hari : 'Belum ada kontak. Tekan "Tambah kontak" untuk mulai.'}</p>}
+          {tugas.map(([judul, isi]) => (
+            <div key={judul}>
+              <h2 style={{ fontSize: 16, fontWeight: 700, margin: '16px 0 8px' }}>{judul} ({isi.length})</h2>
+              {isi.map((k) => kartu(k, true))}
             </div>
-            <div style={{ fontSize: 14, marginTop: 8, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
-              {k.jenis_proyek && <div>{k.jenis_proyek}{k.proyek_acuan ? `. Contoh: ${k.proyek_acuan}` : ''}</div>}
-              {k.instagram && <div>Instagram: <a style={{ color: th.link }} href={`https://www.instagram.com/${k.instagram}/`} target="_blank" rel="noopener noreferrer">@{k.instagram}</a></div>}
-              {(k.email || k.wa) && <div style={{ color: izin ? th.text : th.muted }}>
-                {!izin && '🔒 '}{[k.email, k.wa && `+${k.wa}`].filter(Boolean).join(' · ')}{!izin && ' (tunggu izin)'}
-              </div>}
-              {k.kenal && k.status !== 'masuk_crm' && <div style={{ background: th.warn, borderRadius: 6, padding: '4px 8px', marginTop: 4 }}>{k.kenal === 'crm' ? 'Nomor ini sudah ada di CRM.' : 'Nomor ini pernah chat dengan WA KLF.'}</div>}
-              {k.dm_at && <div style={{ color: th.muted }}>DM {tglTampil(k.dm_at)}{k.followup_at ? `, follow-up ${tglTampil(k.followup_at)}` : ''}{lamaDiam(k) ? '. Belum ada jawaban, tandai Tidak dibalas.' : ''}</div>}
-              {k.catatan && <div style={{ color: th.muted }}>Catatan: {k.catatan}</div>}
-            </div>
-            {dibuka[k.id] && k.dm && <div style={{ background: th.soft, borderRadius: 8, padding: 12, marginTop: 8, fontSize: 14, whiteSpace: 'pre-wrap' }}>{k.dm}</div>}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-              {Tombol({ k })}
-            </div>
-            <div style={{ display: 'flex', gap: 4, marginTop: 6 }}>
-              {k.dm && <button type="button" onClick={() => setDibuka((d) => ({ ...d, [k.id]: !d[k.id] }))} style={{ background: 'none', border: 'none', color: th.link, minHeight: 40, padding: '0 10px 0 0', fontSize: 14, cursor: 'pointer' }}>{dibuka[k.id] ? 'Tutup DM' : 'Lihat DM'}</button>}
-              <button type="button" onClick={() => bukaForm(k)} style={{ background: 'none', border: 'none', color: th.link, minHeight: 40, padding: '0 10px', fontSize: 14, cursor: 'pointer' }}>Edit</button>
-              {k.sumber && <a href={k.sumber} target="_blank" rel="noopener noreferrer" style={{ color: th.link, minHeight: 40, padding: '0 10px', fontSize: 14, display: 'inline-flex', alignItems: 'center' }}>Website</a>}
-            </div>
-          </article>
-        );
-      })}
+          ))}
+        </>
+      ) : (
+        <>
+          {!tampil.length && <p style={{ color: th.muted, padding: '24px 0' }}>{q || (tab !== 'hari' && (wilayah || prioritas)) ? 'Tidak ada kontak yang cocok dengan pencarian atau filter ini.' : KOSONG_TEKS[tab]}</p>}
+          {tampil.slice(0, batas).map((k) => kartu(k))}
+          {tampil.length > batas && <button type="button" onClick={() => setBatas(batas + PER_HALAMAN)} style={{ ...s.ghost, width: '100%' }}>Tampilkan lagi ({tampil.length - batas} kontak)</button>}
+        </>
+      )}
 
       {form && (
         <div role="dialog" aria-modal="true" aria-label={form.id ? 'Edit kontak' : 'Tambah kontak'} onClick={() => !sibuk && setForm(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 2000, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center' }}>
@@ -276,6 +386,7 @@ const KontakDesainer = () => {
           </div>
         </div>
       )}
+    </div>
     </div>
   );
 };

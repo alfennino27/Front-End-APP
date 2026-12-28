@@ -2,13 +2,38 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Container, Modal, Button, Form, Badge, Spinner, Dropdown } from 'react-bootstrap';
 import { getApiBaseUrl } from '../../Config/APIurl';
 import { useTheme } from '../../ThemeContext';
-import { MdAdd, MdEdit, MdDelete, MdFileUpload, MdCheck } from 'react-icons/md';
+import { MdAdd, MdEdit, MdDelete, MdFileUpload, MdCheck, MdContentCopy } from 'react-icons/md';
 import AIChatBubble from '../AI/AIChatBubble';
 import RingkasanIklan from './RingkasanIklan';
 import LeadMasuk from './LeadMasuk';
 import PerubahanMeta from './PerubahanMeta';
 import AnalitikIklan from './AnalitikIklan';
 import RiwayatChatWA from './RiwayatChatWA';
+
+// Tombol salin nomor di kartu Pipeline — klik tidak ikut membuka kartu.
+function TombolSalinNomor({ nomor, dark }) {
+  const [tersalin, setTersalin] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const salin = async (e) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(String(nomor));
+      setTersalin(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setTersalin(false), 1500);
+    } catch {
+      window.prompt('Salin nomor ini:', nomor);
+    }
+  };
+  return (
+    <button type="button" onClick={salin} title="Salin nomor" aria-label={`Salin nomor ${nomor}`}
+      style={{display:'inline-flex',alignItems:'center',gap:4,border:'none',borderRadius:6,padding:'6px 9px',cursor:'pointer',fontSize:11,fontWeight:600,flexShrink:0,whiteSpace:'nowrap',
+        background:tersalin?'#E3F3E1':(dark?'#33334a':'#E8F1FB'),color:tersalin?'#2e6b23':(dark?'#8cc4f5':'#1f6fb8')}}>
+      {tersalin ? <><MdCheck size={14}/> Tersalin</> : <><MdContentCopy size={13}/> Salin</>}
+    </button>
+  );
+}
 
 const STAGES = [
   { key: 'leads',     label: 'Leads Baru',     color: '#378ADD', bg: '#EAF3FB' },
@@ -594,7 +619,7 @@ export default function CRM() {
                         {lead.quality==='qualified'&&<span title="Qualified" style={{fontSize:9,background:'#E3F3E1',color:'#2e6b23',padding:'1px 5px',borderRadius:3,fontWeight:700}}>👍</span>}
                         {lead.quality==='junk'&&<span title="Junk" style={{fontSize:9,background:'#F8E1E1',color:'#a32d2d',padding:'1px 5px',borderRadius:3,fontWeight:700}}>👎</span>}
                       </div>
-                      {lead.wa&&<div style={{fontSize:11,color:'#378ADD',marginBottom:2}}>📱 {lead.wa}</div>}
+                      {lead.wa&&<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:6,flexWrap:'wrap',fontSize:11,color:'#378ADD',marginBottom:2}}><span>📱 {lead.wa}</span><TombolSalinNomor nomor={lead.wa} dark={dark}/></div>}
                       {lead.campaign_id&&<div style={{fontSize:10,color:'#7F77DD',marginBottom:2}}>📢 {getCampaignName(lead.campaign_id)}{lead.is_repeat_order&&<span style={{color:'#856404'}}> (asal)</span>}</div>}
                       {lead.kode_invoice&&<div style={{fontSize:10,color:'#639922'}}>🧾 {lead.kode_invoice}</div>}
                       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:6}}>

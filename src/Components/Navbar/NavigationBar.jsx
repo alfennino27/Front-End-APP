@@ -530,6 +530,7 @@ const NavigationBar = () => {
         menuItem('Kalkulator HPP', '/kalkulator-hpp', 'Kalkulator HPP', <span role="img" aria-label="kalkulator">🧮</span>),
         menuItem('Marketing', '/marketing', 'Marketing', <span role="img" aria-label="marketing">📣</span>),
         menuItem('CRM', '/crm', 'CRM', <BsPeopleFill />),
+        menuItem('Kontak Desainer', '/kontak-desainer', 'Kontak Desainer', <span role="img" aria-label="kontak desainer">📇</span>),
       ],
     },
     {

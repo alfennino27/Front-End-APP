@@ -67,6 +67,7 @@ const GROUPS = [
   {
     key: 'tim', label: 'Tim & Marketing', icon: '👥', items: [
       { key: 'CRM', label: 'CRM' },
+      { key: 'Kontak Desainer', label: 'Kontak Desainer', desc: 'Daftar desainer interior & kontraktor: DM minta izin, portofolio, lalu masuk CRM' },
       { key: 'Marketing', label: 'Marketing', desc: 'Dashboard kinerja channel organik (SEO, Threads, LinkedIn, Instagram) bulan ke bulan' },
       { key: 'Absensi', label: 'Absensi' },
       { key: 'Appraisal', label: 'Appraisal' },

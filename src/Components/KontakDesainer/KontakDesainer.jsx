@@ -47,7 +47,7 @@ const HARI_FOLLOWUP = 5;
 const TARGET_DM = 5;
 const MAKS_DM = 10;
 const LINK_SOLUSI = 'https://karyalogamfurniture.com/solusi/desainer-interior-kontraktor';
-const KOSONG = { nama: '', nama_orang: '', kota: '', instagram: '', email: '', wa: '', jenis_proyek: '', proyek_acuan: '', dm: '', catatan: '', sumber: '', prioritas: 'B' };
+const KOSONG = { nama: '', nama_orang: '', kota: '', instagram: '', email: '', wa: '', jenis_proyek: '', proyek_acuan: '', gaya: '', dm: '', catatan: '', sumber: '', prioritas: 'B' };
 const KOLOM = [
   ['nama', 'Nama studio *'], ['nama_orang', 'Nama orang'], ['kota', 'Kota'], ['instagram', 'Instagram'],
   ['email', 'Email', 'email'], ['wa', 'WhatsApp', 'tel'], ['jenis_proyek', 'Jenis proyek'], ['proyek_acuan', 'Proyek acuan'], ['sumber', 'Link sumber', 'url'],
@@ -114,6 +114,7 @@ const KontakDesainer = () => {
   };
 
   const [akses, setAkses] = useState(null);
+  const [daftarGaya, setDaftarGaya] = useState([]);
   const [list, setList] = useState([]);
   const [galat, setGalat] = useState('');
   const [memuat, setMemuat] = useState(true);
@@ -137,7 +138,7 @@ const KontakDesainer = () => {
     setMemuat(true); setGalat('');
     try {
       const a = await api('/akses');
-      setAkses(!!a.akses);
+      setAkses(!!a.akses); setDaftarGaya(a.gaya || []);
       if (a.akses) setList(await api('/list'));
     } catch (e) { setGalat(e.message); } finally { setMemuat(false); }
   };
@@ -151,6 +152,15 @@ const KontakDesainer = () => {
   };
   const status = (k, ke) => aksi(k, async () => ganti(await api(`/${k.id}/status`, 'POST', { status: ke })), `${k.nama}: ${STATUS[ke].label}`);
   const followup = (k) => aksi(k, async () => ganti(await api(`/${k.id}/followup`, 'POST')), 'Follow-up dicatat');
+  // AI melihat foto proyek di website studio → pilih gaya → DM disusun ulang (template di server).
+  const nilaiGaya = (k) => aksi(k, async () => {
+    const tutup = message.loading(`Melihat website ${k.nama}…`, 0);
+    try {
+      const baru = await api(`/${k.id}/nilai-gaya`, 'POST');
+      ganti(baru); setDibuka((d) => ({ ...d, [k.id]: true }));
+      if (baru.gaya) message.success(`Gaya ${k.nama}: ${baru.gaya}`); else message.info('Gayanya campur, DM memakai kalimat umum.');
+    } finally { tutup(); }
+  });
   const keCrm = (k) => aksi(k, async () => {
     const r = await api(`/${k.id}/crm`, 'POST');
     ganti(r.kontak);
@@ -178,13 +188,16 @@ const KontakDesainer = () => {
   const simpan = async () => {
     if (sibuk) return;
     setSibuk('form');
+    let baru = null; const dmSendiri = !!form.dm?.trim();
     try {
       const isi = Object.fromEntries(Object.keys(KOSONG).map((x) => [x, form[x] ?? '']));
       if (isi.wa && form.id && isi.wa === form.waAsli) isi.wa = `+${isi.wa}`;
       if (form.id) ganti(await api(`/${form.id}`, 'PUT', isi));
-      else { const baru = await api('', 'POST', isi); setList((l) => [...l, baru]); }
+      else { baru = await api('', 'POST', isi); setList((l) => [...l, baru]); }
       setForm(null); message.success('Tersimpan');
     } catch (e) { message.error(e.message); } finally { setSibuk(''); }
+    // Kontak baru dengan website dan tanpa gaya/DM buatan sendiri: langsung dinilai AI.
+    if (baru?.sumber && !baru.gaya && !dmSendiri) nilaiGaya(baru);
   };
 
   const jumlah = useMemo(() => {
@@ -285,6 +298,7 @@ const KontakDesainer = () => {
             <div style={{ fontSize: 14, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
               {k.nama_orang && <div>{k.nama_orang}</div>}
               {k.proyek_acuan && <div>Proyek: {k.proyek_acuan}</div>}
+              {k.gaya && <div>Gaya: {k.gaya}{k.gaya_nilai?.yakin === 'sedang' ? ' (perkiraan, cek sekilas di Instagram)' : ''}</div>}
               {k.instagram && <div>Instagram: <a style={{ color: th.link }} href={`https://www.instagram.com/${k.instagram}/`} target="_blank" rel="noopener noreferrer">@{k.instagram}</a></div>}
               {(k.email || k.wa) && <div style={{ color: izin ? th.text : th.muted }}>
                 {!izin && '🔒 '}{[k.email, k.wa && `+${k.wa}`].filter(Boolean).join(' · ')}{!izin && ' (tunggu izin)'}
@@ -298,6 +312,7 @@ const KontakDesainer = () => {
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', marginTop: 4, marginLeft: -10 }}>
               {k.dm && <button type="button" onClick={() => setDibuka((d) => ({ ...d, [k.id]: !d[k.id] }))} style={teksKecil}>{dibuka[k.id] ? 'Tutup DM' : 'Lihat DM'}</button>}
               <button type="button" onClick={() => bukaForm(k)} style={teksKecil}>Edit</button>
+              {k.sumber && ['baru', 'layak'].includes(k.status) && <button type="button" disabled={!!sibuk} onClick={() => nilaiGaya(k)} style={teksKecil}>{sibuk === k.id ? 'Memproses…' : 'Nilai gaya & tulis ulang DM'}</button>}
               {k.sumber && <a href={k.sumber} target="_blank" rel="noopener noreferrer" style={{ ...teksKecil, textDecoration: 'none' }}>Website</a>}
               {!k.crm_lead_id && k.status !== 'baru' && k.status !== 'layak' && (
                 <button type="button" disabled={!!sibuk} onClick={() => status(k, 'baru')} style={teksKecil}>Ulang dari awal</button>
@@ -374,7 +389,12 @@ const KontakDesainer = () => {
               ))}
               <label><span style={s.label}>Prioritas</span>
                 <select value={form.prioritas} onChange={(e) => setForm({ ...form, prioritas: e.target.value })} style={s.input}><option value="A">A</option><option value="B">B</option></select></label>
-              {[['dm', 'Teks DM', 6], ['catatan', 'Catatan', 3]].map(([key, label, rows]) => (
+              <label><span style={s.label}>Gaya desain</span>
+                <select value={form.gaya || ''} onChange={(e) => setForm({ ...form, gaya: e.target.value })} style={s.input}>
+                  <option value="">Belum ditentukan / campur</option>
+                  {daftarGaya.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select></label>
+              {[['dm', 'Teks DM (ikut berubah kalau gaya diganti; kosongkan untuk ditulis otomatis)', 10], ['catatan', 'Catatan', 3]].map(([key, label, rows]) => (
                 <label key={key} style={{ gridColumn: '1 / -1' }}><span style={s.label}>{label}</span>
                   <textarea rows={rows} value={form[key] || ''} onChange={(e) => setForm({ ...form, [key]: e.target.value })} style={s.input} /></label>
               ))}

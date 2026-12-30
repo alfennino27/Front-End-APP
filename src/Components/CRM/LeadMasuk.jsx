@@ -4,6 +4,7 @@
 // Backend: KLF-Server routes/crm/leadMasuk.js, utils/leadPipeline.js.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
+import AsalWeb from './AsalWeb';
 import LeadNonIklan from './LeadNonIklan';
 
 const LABEL = {
@@ -258,6 +259,7 @@ export default function LeadMasuk({ baseUrl, bulan, dark, text, muted, cardBg, b
                 </div>
               )}
               {c.ai?.bukti && <div style={{ fontSize: 12, color: text, background: subtle, borderRadius: 6, padding: '6px 8px', fontStyle: 'italic' }}>“{c.ai.bukti}”</div>}
+              <AsalWeb web={c.web} muted={muted} />
               {c.dari_iklan === false && (
                 <div style={{ fontSize: 12, color: '#b26a00', background: dark ? '#2a2614' : '#FFF8E1', borderRadius: 6, padding: '6px 8px' }}>
                   ⚠️ Bukan dari klik iklan WA (mis. DM/profil IG), chat pertama {fmtTgl(c.first_at)}. Tidak dinilai AI. Kalau ditandai Serius → dikirim ke Meta via nomor HP sebagai Qualified Lead (+ Purchase kalau deal), tanpa Initiate Checkout.
@@ -303,6 +305,7 @@ export default function LeadMasuk({ baseUrl, bulan, dark, text, muted, cardBg, b
                     </div>
                     <Pil label={detail.conv.label_akhir} />
                   </div>
+                  <AsalWeb web={detail.conv.web} muted={muted} />
                   {detail.conv.ai?.alasan && <div style={{ fontSize: 12, color: muted, marginTop: 6 }}>{detail.conv.ai.alasan}</div>}
                   <PilihSegmen c={detail.conv} />
                 </div>

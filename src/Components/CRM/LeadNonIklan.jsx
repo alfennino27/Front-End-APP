@@ -4,6 +4,7 @@
 // Backend: KLF-Server utils/leadOrganik.js, routes/crm/leadMasuk.js (/crm/lead-organik*).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Spinner } from 'react-bootstrap';
+import AsalWeb from './AsalWeb';
 
 const LABEL = {
   serius: { t: 'Serius', c: '#2e7d32', bg: '#E3F3E1' },
@@ -125,6 +126,7 @@ export default function LeadNonIklan({ baseUrl, dark, text, muted, cardBg, borde
                 <BadgeSumber c={c} />
                 {c.order_berjalan?.length > 0 && <span style={{ fontSize: 10, color: '#7F77DD' }}>📦 order berjalan: {c.order_berjalan.join(', ')}</span>}
               </div>
+              <AsalWeb web={c.web} muted={muted} />
               {c.ai?.produk && <div style={{ fontSize: 13, color: text }}>🪑 {c.ai.produk}{c.ai.kota ? ` · 📍 ${c.ai.kota}` : ''}</div>}
               {c.ai?.alasan && <div style={{ fontSize: 12, color: muted }}>{c.ai.alasan}</div>}
               {c.ai?.perlu_follow_up && c.ai?.saran_follow_up && (
@@ -166,6 +168,7 @@ export default function LeadNonIklan({ baseUrl, dark, text, muted, cardBg, borde
                       <span style={{ display: 'flex', gap: 4 }}><BadgeSumber c={c} /><Pil label={c.label_akhir} /></span>
                     </div>
                     <div style={{ fontSize: 11, color: muted, marginTop: 4 }}>{c.sumber_alasan}{c.order_berjalan?.length ? ` · order berjalan ${c.order_berjalan.join(', ')}` : ''}</div>
+                    <AsalWeb web={c.web} muted={muted} />
                     {c.ai?.alasan && <div style={{ fontSize: 12, color: muted, marginTop: 6 }}>{c.ai.alasan}</div>}
                   </div>
                   <div style={{ overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 6, background: dark ? '#14141f' : '#efeae2', flex: 1 }}>

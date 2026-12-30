@@ -41,6 +41,7 @@ const GROUPS = [
       { key: 'Todo', label: 'To-Do & QC' },
       { key: 'Pengiriman', label: 'Pengiriman' },
       { key: 'Lihat Telepon', label: 'Lihat nomor telepon', desc: 'Nomor customer tidak disensor', izin: true },
+      { key: 'Lihat SPK', label: 'Lihat SPK di project', desc: 'Tombol Lihat SPK di kartu category. Harga hanya tampil kalau akses menu SPK juga aktif', izin: true },
       { key: 'QC Alur Kerja', label: 'Centang QC Alur Kerja', desc: 'QC Pass / Servis', izin: true },
       { key: 'Delivery Tracker', label: 'Delivery Tracker', izin: true },
     ],

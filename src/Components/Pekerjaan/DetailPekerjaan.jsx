@@ -21,6 +21,7 @@ import { cekQty } from '../../Utils/qtyTeks';
 import SPKLayoutModal from './SPKLayoutModal';
 import PengerjaanEditor, { barisBaru } from './PengerjaanEditor';
 import { TabPengerjaan, RingkasanBagian, DetailBagian } from './PengerjaanTab';
+import LihatSpk from './LihatSpk';
 import ImageUploadZone from './ImageUploadZone';
 import SkpLink from './SkpLink';
 import LinkProductCard from './LinkProductCard';
@@ -238,6 +239,8 @@ const DetailPekerjaan = () => {
   const [canLinkProduct, setCanLinkProduct] = useState(false); // akses hubungkan project ↔ produk website
   const [canEtalase, setCanEtalase] = useState(false); // akses tandai etalase landing page (User Management → Etalase)
   const [canAlurKerja, setCanAlurKerja] = useState(false); // akses centang Alur Kerja QC (→ QC Pass / Servis)
+  const [canLihatSpk, setCanLihatSpk] = useState(false); // tombol "Lihat SPK" di kartu category
+  const [canMenuSpk, setCanMenuSpk] = useState(false); // akses menu SPK → harga & link halaman SPK di popup
   useEffect(() => {
     if (!user?.uid) return;
     fetch(`${baseUrl}/useraccess/get`)
@@ -249,6 +252,9 @@ const DetailPekerjaan = () => {
         const superAdmin = ['fYpdHwXRDLhj5XGxM5FZIAvxp9E2', 'w4M5JJjgGQeHFbS2nkyoCfUBE532'].includes(user.uid);
         setCanLinkProduct(superAdmin || data.some(a => a.uid === user.uid && a.menu === 'Link Produk' && a.value === true));
         setCanEtalase(superAdmin || data.some(a => a.uid === user.uid && a.menu === 'Etalase' && (a.value === true || a.value === 'true')));
+        const punya = (menu) => data.some(a => a.uid === user.uid && a.menu === menu && (a.value === true || a.value === 'true'));
+        setCanLihatSpk(superAdmin || punya('Lihat SPK'));
+        setCanMenuSpk(superAdmin || punya('SPK'));
         // Alur Kerja QC: user lain via User Management → "QC Alur Kerja" (dulu hardcode uid → staf QC baru tidak bisa QC Pass).
         setCanAlurKerja(data.some(a => a.uid === user.uid && a.menu === 'QC Alur Kerja' && a.value === true));
       })
@@ -1533,6 +1539,11 @@ const DetailPekerjaan = () => {
     harga: Number(s.harga) || 0,
   });
 
+  // Deskripsi category hanya untuk owner/PM sampai di-Acc PM (atau project Completed)
+  const bolehDeskripsi = !!(dataProjectFromDB[0]?.[`${category}Pakde`] ||
+    dataProjectFromDB[0]?.Status === "Completed" ||
+    ["w4M5JJjgGQeHFbS2nkyoCfUBE532", "4WGPaHicKWYr0Ny84IUh8xb9Bo62", "fYpdHwXRDLhj5XGxM5FZIAvxp9E2"].includes(user?.uid));
+
   const spkCategoryTotal = hargaSpkPerUnit(
     spkProductList.filter((s) => s.category === category),
     dataProjectFromDB[0]?.Qty
@@ -2601,6 +2612,19 @@ const DetailPekerjaan = () => {
               <MdAccessTime /> Deadline :  {dataProjectFromDB[0][`DeadlineSupplier${category}`] ? new Date(dataProjectFromDB[0][`DeadlineSupplier${category}`]).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'}</small>
           )}
 
+          {canLihatSpk && category && category !== 'GambarKerja' && dataProjectFromDB.length > 0 && (
+            <LihatSpk
+              items={bagianAktif ? [bagianAktif] : spkProductList.filter((s) => s.category === category)}
+              idSpkProject={dataProjectFromDB[0][`SPK${category}`]}
+              spkList={dataSPKFromDB}
+              category={category}
+              namaBarang={dataProjectFromDB[0].NamaBarang}
+              bolehHarga={canMenuSpk}
+              bolehDeskripsi={bolehDeskripsi}
+              globalTheme={globalTheme}
+            />
+          )}
+
           {/* Category multi pengrajin: tab Umum + tab per bagian (gambar kerja & deskripsi sendiri) */}
           {isMultiPengerjaan && (
             <TabPengerjaan items={itemPengerjaanCat} aktif={bagianAktif ? tabPengerjaan : 'umum'} onPilih={setTabPengerjaan} globalTheme={globalTheme} />
@@ -2612,9 +2636,7 @@ const DetailPekerjaan = () => {
               spk={spkById(bagianAktif.idSPK)}
               globalTheme={globalTheme}
               canEdit={!["rYN2eFpFqVU5jSYRrwyioAi33xD3", "qd2gyCyknDVZYUfA6IkiQv3jGTI3"].includes(user.uid)}
-              showDeskripsi={!!(dataProjectFromDB[0]?.[`${category}Pakde`] ||
-                dataProjectFromDB[0]?.Status === "Completed" ||
-                ["w4M5JJjgGQeHFbS2nkyoCfUBE532", "4WGPaHicKWYr0Ny84IUh8xb9Bo62", "fYpdHwXRDLhj5XGxM5FZIAvxp9E2"].includes(user.uid))}
+              showDeskripsi={bolehDeskripsi}
               onChanged={fetchSpkProducts}
             />
           ) : (<>

@@ -22,6 +22,7 @@ import { getImageUrl } from '../../Utils/image';
 import { getSPKFromIndexedDB, saveSPKToIndexedDB } from '../../Helpers/spkStorage';
 import dayjs from 'dayjs';
 import useIsMobile from '../../Utils/useIsMobile';
+import SpkSemuaItemMobile from './SpkSemuaItemMobile';
 import { iconBtn as spkIconBtn, fieldStyle as spkField, kartuStyle } from '../../Utils/mobileUi';
 
 const { Option } = Select;
@@ -428,12 +429,12 @@ useEffect(() => {
     return [...set].sort().reverse();
   }, [SPK]);
 
-  const daftarSPK = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+  // Lolos filter status/bulan/bayar & terurut, TANPA kotak cari (dipakai juga "Semua item" di HP)
+  const spkTersaring = useMemo(() => {
     const hasil = filteredData.filter((spk) => {
       const pending = String(spk.code || '').startsWith('Pending');
       if (showPending ? !pending : pending) return false;
-      if (showPending) return !q || String(spk.pengrajin || '').toLowerCase().includes(q);
+      if (showPending) return true;
       if (filterStatus) {
         const st = spk.status || 'Draft';
         if (filterStatus === 'Acc' ? !st.startsWith('Acc') : st !== filterStatus) return false;
@@ -444,12 +445,37 @@ useEffect(() => {
         const lunas = rk.total > 0 && rk.dibayar >= rk.total;
         if (filterBayar === 'lunas' ? !lunas : lunas) return false;
       }
-      if (!q) return true;
-      return [spk.code, spk.pengrajin, spk.status, rk?.barang].filter(Boolean).join(' ').toLowerCase().includes(q);
+      return true;
     });
     const tgl = (x) => String(x.tanggalCetak || '');
     return hasil.sort((a, b) => (urutan === 'lama' ? tgl(a).localeCompare(tgl(b)) : tgl(b).localeCompare(tgl(a))));
-  }, [filteredData, showPending, filterStatus, filterBulan, filterBayar, searchTerm, ringkasan, urutan]);
+  }, [filteredData, showPending, filterStatus, filterBulan, filterBayar, ringkasan, urutan]);
+  const daftarSPK = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return spkTersaring;
+    return spkTersaring.filter((spk) => (showPending
+      ? String(spk.pengrajin || '')
+      : [spk.code, spk.pengrajin, spk.status, ringkasan[spk.id]?.barang].filter(Boolean).join(' ')
+    ).toLowerCase().includes(q));
+  }, [spkTersaring, showPending, searchTerm, ringkasan]);
+
+  // HP: tab "Semua item" = rekap produk satu supplier (di PC ada di panel kanan)
+  const [tabHP, setTabHP] = useState(() => sessionStorage.getItem('spkTabHP') || 'spk');
+  const [bukaFilterHP, setBukaFilterHP] = useState(false);
+  useEffect(() => { sessionStorage.setItem('spkTabHP', tabHP); }, [tabHP]);
+  const modeSupplierHP = isMobile && searchSupplier !== '' && !showPending;
+  const lihatItemHP = modeSupplierHP && tabHP === 'item';
+  const jumlahFilter = [filterStatus, filterBulan, filterBayar].filter(Boolean).length;
+  // Nama pengrajin yang cocok dengan kotak cari → tombol pintas "Semua item <nama>"
+  const saranPengrajin = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!isMobile || showPending || searchSupplier !== '' || q.length < 2) return [];
+    return [...new Set(SPK.map((x) => x.pengrajin).filter((n) => n && String(n).toLowerCase().includes(q)))].slice(0, 4);
+  }, [SPK, searchTerm, searchSupplier, showPending, isMobile]);
+  const rekapHP = useMemo(() => spkTersaring.reduce((a, spk) => {
+    const rk = ringkasan[spk.id];
+    return rk ? { total: a.total + rk.total, dibayar: a.dibayar + rk.dibayar } : a;
+  }, { total: 0, dibayar: 0 }), [spkTersaring, ringkasan]);
   const adaFilter = !!(searchTerm || filterStatus || filterBulan || filterBayar || searchSupplier);
   const resetFilter = () => { setSearchTerm(''); setFilterStatus(''); setFilterBulan(''); setFilterBayar(''); setSearchSupplier(''); };
 
@@ -580,7 +606,7 @@ useEffect(() => {
   // berhenti mengetik/memfilter → jauh lebih ringan di tablet & hemat beban server.
   // Rekap hanya tampil saat filter pengrajin aktif di daftar (bukan di Detail SPK).
   // Dulu tetap di-fetch saat buka Detail SPK → ±8 dtk + ±700 KB di HP (biang lemot).
-  const perluRekap = searchSupplier !== '' && !slug;
+  const perluRekap = searchSupplier !== '' && !slug && !isMobile; // HP: SpkSemuaItemMobile fetch sendiri
   useEffect(() => {
     if (!perluRekap || !(filteredData && filteredData.length > 0)) return;
     const t = setTimeout(() => {
@@ -1256,12 +1282,35 @@ useEffect(() => {
 
               <div style={{ position: 'relative', marginTop: 8 }}>
                 <IoSearch style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#888', fontSize: 18 }} />
-                <input type="search" placeholder="Cari kode, supplier, nama barang…" value={searchTerm}
+                <input type="search" placeholder={lihatItemHP ? 'Cari item, customer, keterangan…' : 'Cari kode, supplier, nama barang…'} value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   style={{ ...spkField(globalTheme), width: '100%', paddingLeft: 38 }} />
               </div>
 
-              {!showPending && (
+              {saranPengrajin.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                  {saranPengrajin.map((nama) => (
+                    <button key={nama} type="button" onClick={() => { setSearchTerm(''); setSearchSupplier(nama); setTabHP('item'); }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, width: '100%', textAlign: 'left', padding: '6px 12px', borderRadius: 10, border: '1px solid #234dba', background: globalTheme === 'light' ? '#eef2ff' : '#1d2a4d', color: globalTheme === 'light' ? '#234dba' : '#93c5fd', fontSize: 14, fontWeight: 600 }}>
+                      <MdOutlineChair style={{ fontSize: 20, flexShrink: 0 }} />
+                      <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>Lihat semua item {nama}</span>›
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {modeSupplierHP && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 6, marginTop: 6 }}>
+                  {[['spk', 'Daftar SPK'], ['item', 'Semua item']].map(([k, label]) => (
+                    <button key={k} type="button" aria-pressed={tabHP === k} onClick={() => setTabHP(k)}
+                      style={{ minHeight: 42, borderRadius: 10, fontSize: 14, fontWeight: 600, padding: '4px 6px', border: '1px solid #234dba', background: tabHP === k ? '#234dba' : 'transparent', color: tabHP === k ? '#fff' : (globalTheme === 'light' ? '#234dba' : '#93c5fd') }}>{label}</button>
+                  ))}
+                  <button type="button" aria-expanded={bukaFilterHP} onClick={() => setBukaFilterHP((v) => !v)}
+                    style={{ ...spkField(globalTheme, jumlahFilter > 0), fontSize: 14, minHeight: 42 }}>Filter{jumlahFilter ? ` (${jumlahFilter})` : ''} {bukaFilterHP ? '▴' : '▾'}</button>
+                </div>
+              )}
+
+              {!showPending && (!modeSupplierHP || bukaFilterHP) && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, marginTop: 6 }}>
                   <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={spkField(globalTheme, !!filterStatus)}>
                     <option value="">Semua status</option>
@@ -1295,7 +1344,7 @@ useEffect(() => {
                       style={{ border: 'none', background: 'rgba(255,255,255,.25)', color: '#fff', borderRadius: 12, width: 24, height: 24, padding: 0, lineHeight: '24px' }}>×</button>
                   </span>
                 )}
-                <span style={{ flex: 1 }}>{SPK.length ? `${daftarSPK.length} SPK` : 'Memuat…'}</span>
+                <span style={{ flex: 1 }}>{SPK.length ? `${(lihatItemHP ? spkTersaring : daftarSPK).length} SPK` : 'Memuat…'}</span>
                 {adaFilter && (
                   <button type="button" onClick={resetFilter}
                     style={{ border: '1px solid #c62828', color: '#c62828', background: 'transparent', borderRadius: 16, padding: '4px 12px', fontSize: 13, minHeight: 32 }}>Reset filter</button>
@@ -1312,11 +1361,26 @@ useEffect(() => {
               ))
             ) : null}
 
-            {SPK.length > 0 && daftarSPK.length === 0 && (
+            {modeSupplierHP && SPK.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginBottom: 8, color: globalTheme === 'light' ? '#111' : '#eee' }}>
+                {[['Total SPK', rekapHP.total], ['Dibayar', rekapHP.dibayar], ['Kekurangan', rekapHP.total - rekapHP.dibayar]].map(([l, v]) => (
+                  <div key={l} style={{ ...kartuMobile, marginBottom: 0, padding: '6px 8px' }}>
+                    <div style={{ fontSize: 11, opacity: 0.7 }}>{l}</div>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, overflowWrap: 'anywhere' }}>{rpSPK(v)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {lihatItemHP && !slug && SPK.length > 0 && (
+              <SpkSemuaItemMobile baseUrl={baseUrl} spkSupplier={filteredData} spkTampil={spkTersaring} cari={searchTerm} tema={globalTheme} />
+            )}
+
+            {!lihatItemHP && SPK.length > 0 && daftarSPK.length === 0 && (
               <div style={{ textAlign: 'center', color: '#888', padding: '30px 10px' }}>Tidak ada SPK yang cocok dengan filter.</div>
             )}
 
-            {daftarSPK.map((spk) => {
+            {!lihatItemHP && daftarSPK.map((spk) => {
               const rk = ringkasan[spk.id];
               const sisa = rk ? rk.total - rk.dibayar : null;
               const lunas = rk && rk.total > 0 && sisa <= 0;

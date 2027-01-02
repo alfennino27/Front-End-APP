@@ -643,6 +643,7 @@ const Quote = () => {
   };
   // drop file (drag & drop, termasuk dari Photos / Finder di Mac)
   const handleDropFiles = (idx, e) => {
+    if (imgDrag) { setImgDrag(null); return; } // thumbnail yang diseret, bukan file baru
     const dt = e.dataTransfer;
     let files = [];
     if (dt.items && dt.items.length) {
@@ -674,6 +675,15 @@ const Quote = () => {
     const [chosen] = imgs.splice(imgIdx, 1);
     updateItem(idx, { images: [chosen, ...imgs] });
   };
+  // geser / seret gambar ke posisi lain. Urutan di sini = urutan di PDF.
+  const moveImage = (idx, from, to) => {
+    const imgs = [...form.items[idx].images];
+    if (from === to || to < 0 || to >= imgs.length) return;
+    const [moved] = imgs.splice(from, 1);
+    imgs.splice(to, 0, moved);
+    updateItem(idx, { images: imgs });
+  };
+  const [imgDrag, setImgDrag] = useState(null); // { idx, from, over } thumbnail yang sedang diseret
 
   // payment rows
   const updatePayRow = (idx, patch) => setForm((f) => ({
@@ -724,9 +734,11 @@ const Quote = () => {
     const itemsPayload = fm.items.map((it, idx) => {
       const existingUrls = it.images.filter((im) => im.url).map((im) => im.url);
       it.images.filter((im) => im.file).forEach((im) => fd.append(`item_${idx}_image`, im.file));
+      // posisi gambar BARU di urutan akhir; tanpa ini backend menaruhnya di belakang gambar lama
+      const posisiBaru = it.images.map((im, i) => (im.file ? i : -1)).filter((i) => i >= 0);
       const costing = {};
       CATEGORIES.forEach((c) => { costing[c] = numParse(it.costing[c]); });
-      return { pid: it.pid || null, kategori: it.kategori || '', judul: it.judul || '', images: existingUrls, details: it.details, harga: numParse(it.harga), qty: numParse(it.qty), costing, costingRincian: it.costingRincian || {}, ...lainPayload(it) };
+      return { pid: it.pid || null, kategori: it.kategori || '', judul: it.judul || '', images: existingUrls, posisiBaru, details: it.details, harga: numParse(it.harga), qty: numParse(it.qty), costing, costingRincian: it.costingRincian || {}, ...lainPayload(it) };
     });
     fd.append('items', JSON.stringify(itemsPayload));
     fd.append('poAttachments', JSON.stringify(fm.poAttachments.filter((a) => a.url).map(({ url, name, type, uploadedAt }) => ({ url, name, type, uploadedAt }))));
@@ -780,9 +792,18 @@ const Quote = () => {
       if (thenPdf && saved.id) {
         bukaTab(pdfUrl(baseUrl, saved));
       }
+      // gambar yang baru diunggah sekarang punya URL di server → simpan berikutnya tidak
+      // mengunggah ulang file yang sama (dicocokkan per posisi dgn form yang dikirim)
+      const urlBaru = new Map();
+      (src || form).items.forEach((it, i) => {
+        const hasil = saved.items?.[i]?.images || [];
+        if (hasil.length !== it.images.length) return;
+        it.images.forEach((im, j) => { if (im.file) urlBaru.set(im.preview, hasil[j]); });
+      });
       // stay on form in edit mode
       setForm((f) => ({
         ...f, id: saved.id, invoiceId: saved.invoiceId ?? f.invoiceId,
+        items: f.items.map((it) => ({ ...it, images: it.images.map((im) => (im.file && urlBaru.has(im.preview) ? { url: urlBaru.get(im.preview) } : im)) })),
         // file PO yang baru diunggah sekarang sudah punya URL di server
         poAttachments: (saved.poAttachments || []).map((a) => ({ url: a.url, name: a.name, type: a.type, uploadedAt: a.uploadedAt })),
       }));
@@ -1283,17 +1304,53 @@ const Quote = () => {
 
             {/* gambar: thumbnail + zona drag & drop. Foto pertama (badge ⭐) = foto utama di PDF */}
             {it.images.length > 0 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                {it.images.map((im, i) => (
-                  <div key={i} style={{ position: 'relative' }}>
-                    <img src={im.url ? `${baseUrl}${im.url}` : im.preview} alt="" title="Klik untuk perbesar"
-                      onClick={() => setLightbox({ images: it.images.map((x) => x.url || x.preview), idx: i })}
-                      style={{ width: 74, height: 74, objectFit: 'cover', borderRadius: 8, cursor: 'zoom-in', border: i === 0 ? `2px solid ${primary}` : `1px solid ${border}` }} />
-                    {i === 0 && <span title="Foto utama" style={{ position: 'absolute', bottom: 2, left: 2, background: primary, color: '#fff', fontSize: 10, padding: '1px 5px', borderRadius: 6 }}>⭐ Utama</span>}
-                    {i !== 0 && <button title="Jadikan foto utama" onClick={() => makeImageMain(idx, i)} style={{ position: 'absolute', bottom: 2, left: 2, background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: 10, padding: '1px 5px', borderRadius: 6, border: 'none', cursor: 'pointer' }}>⭐ Utama</button>}
-                    <button onClick={() => removeItemImage(idx, i)} style={{ position: 'absolute', top: -6, right: -6, background: '#c0392b', color: '#fff', border: 'none', borderRadius: '50%', width: 20, height: 20, cursor: 'pointer', lineHeight: '18px' }}>×</button>
-                  </div>
-                ))}
+              <div style={{ marginBottom: 8 }}>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  {it.images.map((im, i) => {
+                    const banyak = it.images.length > 1;
+                    const diseret = imgDrag && imgDrag.idx === idx && imgDrag.from === i;
+                    const dituju = imgDrag && imgDrag.idx === idx && imgDrag.over === i && !diseret;
+                    const navBtn = (off) => ({
+                      flex: 1, height: 32, padding: 0, fontSize: 16, lineHeight: 1, borderRadius: 6, border: `1px solid ${border}`,
+                      background: 'transparent', color: text, cursor: off ? 'default' : 'pointer', opacity: off ? 0.3 : 1,
+                    });
+                    return (
+                      <div key={im.url || im.preview} draggable={banyak}
+                        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); setImgDrag({ idx, from: i, over: i }); }}
+                        onDragOver={(e) => {
+                          if (!imgDrag || imgDrag.idx !== idx) return;
+                          e.preventDefault();
+                          if (imgDrag.over !== i) setImgDrag({ ...imgDrag, over: i });
+                        }}
+                        onDrop={(e) => {
+                          if (!imgDrag || imgDrag.idx !== idx) return;
+                          e.preventDefault();
+                          moveImage(idx, imgDrag.from, i);
+                          setImgDrag(null);
+                        }}
+                        onDragEnd={() => setImgDrag(null)}
+                        style={{ width: 104, opacity: diseret ? 0.4 : 1 }}>
+                        <div style={{ position: 'relative' }}>
+                          <img src={im.url ? `${baseUrl}${im.url}` : im.preview} alt="" title="Klik untuk perbesar" draggable={false}
+                            onClick={() => setLightbox({ images: it.images.map((x) => x.url || x.preview), idx: i })}
+                            style={{ display: 'block', width: 104, height: 92, objectFit: 'cover', borderRadius: 8, cursor: 'zoom-in', border: i === 0 ? `2px solid ${primary}` : `1px solid ${border}`, outline: dituju ? `3px dashed ${primary}` : 'none', outlineOffset: 2 }} />
+                          <span style={{ position: 'absolute', bottom: 4, left: 4, background: i === 0 ? primary : 'rgba(0,0,0,.6)', color: '#fff', fontSize: 10, padding: '1px 6px', borderRadius: 6, pointerEvents: 'none' }}>{i === 0 ? '⭐ Utama' : i + 1}</span>
+                          <button type="button" title="Hapus gambar" onClick={() => removeItemImage(idx, i)} style={{ position: 'absolute', top: -8, right: -8, background: '#c0392b', color: '#fff', border: 'none', borderRadius: '50%', width: 24, height: 24, padding: 0, cursor: 'pointer', lineHeight: '22px' }}>×</button>
+                        </div>
+                        {banyak && (
+                          <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                            <button type="button" title="Geser ke depan" aria-label="Geser ke depan" disabled={i === 0} onClick={() => moveImage(idx, i, i - 1)} style={navBtn(i === 0)}>‹</button>
+                            <button type="button" title="Jadikan foto utama" aria-label="Jadikan foto utama" disabled={i === 0} onClick={() => makeImageMain(idx, i)} style={navBtn(i === 0)}>☆</button>
+                            <button type="button" title="Geser ke belakang" aria-label="Geser ke belakang" disabled={i === it.images.length - 1} onClick={() => moveImage(idx, i, i + 1)} style={navBtn(i === it.images.length - 1)}>›</button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {it.images.length > 1 && (
+                  <div style={{ fontSize: 11, color: sub, marginTop: 6 }}>Seret gambar atau pakai ‹ › untuk atur urutan. ☆ = jadikan foto utama (paling besar di PDF).</div>
+                )}
               </div>
             )}
             <div style={{ display: 'flex', gap: 8, alignItems: 'stretch', marginBottom: 10 }}>
